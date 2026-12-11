@@ -44,16 +44,21 @@ pub fn ink(a: f32) -> Color32 {
 /// 面板 / 卡片底的上下渐变色。
 fn surface() -> (Color32, Color32) {
     match mode() {
-        Mode::Dark => (rgba(40, 40, 46, 0.90), rgba(16, 16, 20, 0.94)),
-        Mode::Light => (rgba(252, 252, 254, 0.93), rgba(238, 238, 243, 0.95)),
+        Mode::Dark => (rgba(44, 44, 46, 0.92), rgba(28, 28, 30, 0.95)),
+        Mode::Light => (rgba(255, 255, 255, 0.92), rgba(242, 242, 247, 0.95)),
     }
+}
+
+/// 轨道 / 进度条底：Apple systemFill 灰，浅深两模式都协调。
+pub fn fill_track() -> Color32 {
+    rgba(120, 120, 128, if matches!(mode(), Mode::Dark) { 0.28 } else { 0.20 })
 }
 
 /// 角标外圈（把角标和弧隔开的底色）。
 pub fn badge_ring() -> Color32 {
     match mode() {
         Mode::Dark => rgba(22, 22, 26, 0.96),
-        Mode::Light => rgba(248, 248, 251, 0.96),
+        Mode::Light => rgba(255, 255, 255, 0.96),
     }
 }
 
@@ -71,12 +76,12 @@ pub fn pill_bg(brand: Color32) -> Color32 {
 pub fn menu_fill() -> Color32 {
     match mode() {
         Mode::Dark => rgba(32, 32, 38, 0.97),
-        Mode::Light => rgba(250, 250, 252, 0.98),
+        Mode::Light => rgba(255, 255, 255, 0.98),
     }
 }
-pub const LOW_RED: Color32 = Color32::from_rgb(255, 69, 59);
+pub const LOW_RED: Color32 = Color32::from_rgb(255, 59, 48); // Apple systemRed
 /// 上次查询失败、显示的是旧数据。
-pub const WARN: Color32 = Color32::from_rgb(255, 159, 10);
+pub const WARN: Color32 = Color32::from_rgb(255, 159, 10); // Apple systemOrange
 
 /// 画笔 + 当前缩放比（每点多少物理像素）。
 #[derive(Clone)]
@@ -280,14 +285,14 @@ pub fn panel(pen: &Pen, rect: Rect, radius: f32) {
     let outline = rounded_outline(rect, radius, 12);
     let points: Vec<Pos2> = outline.iter().map(|(p, _)| *p).collect();
     let hairline = 0.75f32.max(pen.px());
-    pen.polyline(points.clone(), Stroke::new(hairline, ink(0.10)), true);
+    pen.polyline(points.clone(), Stroke::new(hairline, ink(if matches!(mode(), Mode::Dark) { 0.10 } else { 0.07 })), true);
 
     // 顶边高光：左上圆角的后半段 → 上边 → 右上圆角的前半段
     let quarter = outline.len() / 4;
     let half = quarter / 2;
     let mut top: Vec<Pos2> = points[quarter * 3 + half..].to_vec();
     top.extend_from_slice(&points[..half + 1]);
-    let highlight = if matches!(mode(), Mode::Dark) { white(0.16) } else { white(0.85) };
+    let highlight = if matches!(mode(), Mode::Dark) { white(0.14) } else { white(0.65) };
     pen.polyline(top, Stroke::new(hairline, highlight), false);
 }
 

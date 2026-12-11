@@ -24,7 +24,7 @@ use crate::store::Position;
 use crate::i18n::tr;
 use crate::ui::{cell, detail, fonts, theme};
 
-const RADIUS: f32 = 18.0;
+const RADIUS: f32 = 22.0;
 /// 右键菜单大概占多大（据此把窗口往右下 / 左上撑开）。
 const MENU_MARGIN: Vec2 = Vec2::new(190.0, 150.0);
 

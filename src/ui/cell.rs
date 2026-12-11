@@ -46,7 +46,7 @@ const ROW_Y: [f32; 2] = [80.5, 95.5];
 
 /// 两段弧的角度范围（度）。屏幕坐标 y 向下：-90° 是正上方，角度增大 = 顺时针。
 /// 缺口开在右上方(-21°)和左上方(201°)各 [`GAP`] 度，所以上下两弧之间有一条清楚的间隙。
-const GAP: f32 = 12.0;
+const GAP: f32 = 20.0;
 /// 上弧：从左侧越过顶部到右侧，较短（约 126°）。
 const ARC_FIVE: (f32, f32) = (201.0 + GAP / 2.0, 339.0 - GAP / 2.0);
 /// 下弧：从右侧绕过底部回到左侧，较长（约 210°）。
@@ -78,7 +78,12 @@ pub fn provider_color(id: &str) -> Color32 {
 /// 圆环下面两行开头的图例圆点用的是同样的颜色。
 pub fn window_colors(id: &str) -> (Color32, Color32) {
     let brand = provider_color(id);
-    (theme::mix(brand, Color32::WHITE, 0.38), theme::mix(brand, Color32::BLACK, 0.16))
+    match theme::mode() {
+        // 深色：上弧提亮、下弧压暗
+        theme::Mode::Dark => (theme::mix(brand, Color32::WHITE, 0.38), theme::mix(brand, Color32::BLACK, 0.16)),
+        // 浅色：上弧用品牌原色保证白底对比，下弧压暗区分
+        theme::Mode::Light => (brand, theme::mix(brand, Color32::BLACK, 0.28)),
+    }
 }
 
 pub fn provider_name(id: &str) -> &'static str {
@@ -111,7 +116,7 @@ fn remaining_of(snapshot: &ProviderSnapshot, key: &str, now: i64) -> Option<f64>
 fn arc_fill(pen: &Pen, center: Pos2, sector: (f32, f32), remaining: Option<f64>, color: Color32) {
     let radius = (RING_D - RING_W) / 2.0;
     let low = remaining.is_some_and(|r| r <= LOW);
-    let track = if low { theme::rgba(LOW_RED.r(), LOW_RED.g(), LOW_RED.b(), 0.17) } else { theme::ink(0.075) };
+    let track = if low { theme::rgba(LOW_RED.r(), LOW_RED.g(), LOW_RED.b(), 0.17) } else { theme::fill_track() };
     theme::arc_band(pen, center, radius, RING_W, sector.0, sector.1, track, track);
 
     let Some(remaining) = remaining else { return };
@@ -121,8 +126,10 @@ fn arc_fill(pen: &Pen, center: Pos2, sector: (f32, f32), remaining: Option<f64>,
     let fill = if low { LOW_RED } else { color };
     let tip = theme::mix(fill, Color32::WHITE, 0.30);
     let end = sector.0 + (sector.1 - sector.0) * (remaining.clamp(0.0, 100.0) as f32 / 100.0);
-    // 柔光：比本体宽一圈、很淡的同色，让弧看起来是"亮"的而不是贴上去的一块色
-    theme::arc_band(pen, center, radius, RING_W + 6.0, sector.0, end, theme::fade(fill, 0.11), theme::fade(tip, 0.11));
+    // 柔光仅深色：白底上柔光会发脏，浅色保持 crisp 的弧
+    if matches!(theme::mode(), theme::Mode::Dark) {
+        theme::arc_band(pen, center, radius, RING_W + 6.0, sector.0, end, theme::fade(fill, 0.11), theme::fade(tip, 0.11));
+    }
     theme::arc_band(pen, center, radius, RING_W, sector.0, end, fill, tip);
 }
 
@@ -243,7 +250,7 @@ fn extra_row(pen: &Pen, rect: Rect, y: f32, color: Color32, label: &str, resets_
 /// 画一个供应商单元格。`hot` = 鼠标正停在这一格上。
 pub fn paint_cell(pen: &Pen, snapshot: &ProviderSnapshot, rect: Rect, now: i64, hot: bool) {
     if hot {
-        pen.rounded(rect.expand2(Vec2::new(1.0, 2.0)), 12.0, theme::ink(0.05));
+        pen.rounded(rect.expand2(Vec2::new(1.0, 2.0)), 14.0, theme::ink(0.05));
     }
     let center = Pos2::new(rect.center().x, rect.top() + RING_D / 2.0);
     let (color_five, color_weekly) = window_colors(&snapshot.provider);
@@ -405,9 +412,9 @@ mod tests {
     #[test]
     fn arcs_leave_a_gap_and_together_fill_the_ring() {
         // 上弧：左上缺口之后出发，到右上缺口之前结束（越过顶部）
-        assert!((ARC_FIVE.0 - 207.0).abs() < 1e-3 && (ARC_FIVE.1 - 333.0).abs() < 1e-3);
+        assert!((ARC_FIVE.0 - 211.0).abs() < 1e-3 && (ARC_FIVE.1 - 329.0).abs() < 1e-3);
         // 下弧：右上缺口之后出发，到左上缺口之前结束（绕过底部）
-        assert!((ARC_WEEKLY.0 - -15.0).abs() < 1e-3 && (ARC_WEEKLY.1 - 195.0).abs() < 1e-3);
+        assert!((ARC_WEEKLY.0 - -11.0).abs() < 1e-3 && (ARC_WEEKLY.1 - 191.0).abs() < 1e-3);
         // 两处缺口各 GAP 度：右侧 333° → 345°，左侧 195° → 207°
         assert!((ARC_WEEKLY.0 + 360.0 - ARC_FIVE.1 - GAP).abs() < 1e-3, "右侧缺口宽度不对");
         assert!((ARC_FIVE.0 - ARC_WEEKLY.1 - GAP).abs() < 1e-3, "左侧缺口宽度不对");
@@ -418,7 +425,7 @@ mod tests {
         assert!(ARC_FIVE.1 - ARC_FIVE.0 < ARC_WEEKLY.1 - ARC_WEEKLY.0);
         // 缺口在环上大约 5pt 宽，肉眼看得见
         let gap_pt = GAP.to_radians() * (RING_D - RING_W) / 2.0;
-        assert!(gap_pt > 4.0 && gap_pt < 6.5, "缺口宽 {gap_pt:.1}pt");
+        assert!(gap_pt > 7.0 && gap_pt < 10.0, "缺口宽 {gap_pt:.1}pt");
     }
 
     #[test]

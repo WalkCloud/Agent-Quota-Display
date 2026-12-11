@@ -138,7 +138,7 @@ pub fn show(pen: &Pen, pos: Pos2, s: &ProviderSnapshot, now: i64, alpha: f32) {
     let items = build(&pen, s, now);
     let h = PAD * 2.0 + items.iter().map(Item::height).sum::<f32>();
     let rect = Rect::from_min_size(pos, Vec2::new(CARD_W, h));
-    theme::panel(&pen, rect, 16.0);
+    theme::panel(&pen, rect, 18.0);
 
     let inner = rect.shrink(PAD);
     let (left, right) = (inner.left(), inner.right());
@@ -177,7 +177,7 @@ pub fn show(pen: &Pen, pos: Pos2, s: &ProviderSnapshot, now: i64, alpha: f32) {
                 );
                 // 进度条
                 let track = Rect::from_min_size(Pos2::new(left, y + 22.0), Vec2::new(inner.width(), 4.0));
-                pen.rounded(track, 2.0, if low { theme::rgba(LOW_RED.r(), LOW_RED.g(), LOW_RED.b(), 0.16) } else { theme::ink(0.07) });
+                pen.rounded(track, 2.0, if low { theme::rgba(LOW_RED.r(), LOW_RED.g(), LOW_RED.b(), 0.16) } else { theme::fill_track() });
                 let w = inner.width() * (remaining.clamp(0.0, 100.0) / 100.0) as f32;
                 if w > 2.0 {
                     theme::bar_gradient(&pen, Rect::from_min_size(track.min, Vec2::new(w, 4.0)), 2.0, theme::mix(accent, Color32::BLACK, 0.10), theme::mix(accent, Color32::WHITE, 0.30));
