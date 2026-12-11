@@ -42,7 +42,7 @@ Hover for full details; right-click to refresh / configure / quit.
   upper arc = 5-hour   lower arc = weekly   gap between arcs   ≤ 20% left turns red   below = reset time
 ```
 
-> Illustrative (labels translated for readability — the widget UI is currently Chinese, see [Platform Support](#platform-support)). One ring per provider; only providers you enabled and configured are shown. Hover to expand a detail card (extra windows, plan tier, failure reason, last update).
+> Illustrative. One ring per provider; only providers you enabled and configured are shown. Hover to expand a detail card (extra windows, plan tier, failure reason, last update).
 
 ## Features
 
@@ -50,6 +50,8 @@ Hover for full details; right-click to refresh / configure / quit.
 - **Reset times, not just countdowns** — two lines under each ring show the remaining % and when it resets: same-day shows just the clock (`22:39`); later resets add a day prefix (tomorrow / weekday / `12/13 08:38`). The hover card adds the full date and a live countdown.
 - **Desktop-layer fit** — the window sits below normal apps and above desktop icons: a transparent rounded panel with a native shadow. Clicking or dragging it **never steals keyboard focus** from the window you're using; hold and drag to reposition.
 - **Crisp on every screen** — laid out in points and scaled with the system; arcs carry their own anti-aliased edges, smooth on 1080p / Retina / 4K. Too small? Scale the whole widget with `zoom` in the config.
+- **Bilingual UI** — follows your system language (English / 简体中文); force it with `AQD_LANG=zh|en`.
+- **Day / night theme** — switches with the clock (light 06:00–18:00, dark otherwise); force `dark` or `light` via `display.theme`.
 - **Hover details** — full windows (including monthly and other extra limits), plan tier, failure reason, and last update time.
 - **Threshold warning** — any arc with ≤ 20% remaining turns red automatically, so you can see at a glance who's running out.
 - **Adaptive layout** — size follows the number of providers; more than 5 wraps to extra rows. Pin the column count and order with `columns` / `show`.
@@ -72,6 +74,12 @@ Hover for full details; right-click to refresh / configure / quit.
 | MiniMax Coding Plan | 5h / weekly | API Key | CN / international sites |
 | Volcengine Ark (火山方舟) Coding / Agent Plan | 5h / weekly / monthly | Console AccessKey ID + Secret | **Not** the inference API key |
 | Alibaba Bailian (阿里云百炼) Token Plan | 5h / weekly / monthly | Console AccessKey ID + Secret | Personal edition; **not** the inference key; RAM sub-accounts need extra authorization |
+| SiliconFlow (硅基流动) | Balance | API Key | CN / international sites |
+| OpenRouter | Balance (credits − usage) | API Key | |
+| StepFun (阶跃) | Balance | API Key | CN / international sites |
+| Novita AI | Balance | API Key | |
+| Xiaomi MiMo (小米) | Balance / Token Plan credits | API Key | `sk-` reads balance, `tp-` reads the credit pack (auto-detected) |
+| Mistral | Vibe / API budget | API Key | Includes reset time |
 | DeepSeek | Balance | API Key | Pay-as-you-go wallet |
 
 "Show only what you use": only providers that are enabled **and** have credentials filled in appear in the widget.
@@ -120,15 +128,18 @@ On first run an annotated config template is created at `~/.agent-quota-display/
 | `--version` / `-V` | Print version |
 | `--help` / `-h` | Print usage |
 
+Env overrides: `AQD_LANG=zh|en` forces the UI language; `AQD_THEME=auto|dark|light` forces the theme.
+
 ## Configuration
 
-Config file: `~/.agent-quota-display/config.toml` (Windows: `%USERPROFILE%\.agent-quota-display\config.toml`). Changes apply within seconds of saving. Comments below are translated; the generated template ships with Chinese comments.
+Config file: `~/.agent-quota-display/config.toml` (Windows: `%USERPROFILE%\.agent-quota-display\config.toml`). Changes apply within seconds of saving. (The auto-generated template is commented in Chinese; the example below is translated.)
 
 ```toml
 [display]
 columns = 0        # rings per row; 0 = auto (≤5 providers: one row; more: 4 per row)
 show = []          # fixed order, e.g. ["zhipu", "codex"]; empty = all enabled
 zoom = 1.0         # overall scale; 1.0 follows the system, try 1.25 / 1.5 on hi-DPI
+theme = "auto"     # auto = by time (06:00–18:00 light); dark / light force
 
 # ── Official CLI accounts (no key needed; the app reads each CLI's own login) ──
 [claude]
@@ -180,6 +191,7 @@ api_key = ""
 | `display.columns` | `0` | Rings per row; `0` = auto (≤5 providers one row, more 4 per row) |
 | `display.show` | `[]` | Which providers to show and in what order; empty = all enabled |
 | `display.zoom` | `1.0` | Overall scale (0.5–3.0); raise it if text looks small on hi-DPI |
+| `display.theme` | `"auto"` | `auto` = by time (06:00–18:00 light, else dark); `dark` / `light` force |
 
 **Refresh cadence**
 
@@ -246,7 +258,7 @@ Windows support is written but not yet fully verified on real hardware. Please o
 | Windows | Written for Windows (desktop-pinned window, registry autostart); **not yet verified on real Windows** |
 | Linux | No GUI support yet |
 
-> The widget UI and the auto-generated config template are currently in Chinese. This README is bilingual; English UI / i18n contributions are welcome.
+> The widget UI follows your system language (English / 简体中文). The auto-generated config template is commented in Chinese.
 
 ## Development
 
@@ -266,19 +278,20 @@ Stack: Rust (edition 2024) · egui / eframe UI · reqwest + tokio queries · ser
 src/
 ├── main.rs        # entry point & CLI
 ├── config.rs      # config.toml loading / template / hot reload
+├── i18n.rs        # system-language detection (zh / en)
 ├── model.rs       # provider & window data model
 ├── store.rs       # quota cache (keeps the last good value)
 ├── util.rs        # time / countdown / JSON helpers
 ├── fetch/         # per-provider queries, parsing & scheduling (intervals / backoff)
 ├── platform/      # macOS / Windows desktop-pinned window & autostart
-└── ui/            # egui UI: rings, detail card, context menu, fonts
+└── ui/            # egui UI: rings, detail card, context menu, fonts, day/night theme
 ```
 
 </details>
 
 ## Contributing
 
-Issues and PRs welcome: new providers, endpoint fixes, Windows verification, UI improvements, i18n. When opening an issue, include your OS version and the `--once` output (keys are never echoed).
+Issues and PRs welcome: new providers, endpoint fixes, Windows verification, UI improvements. When opening an issue, include your OS version and the `--once` output (keys are never echoed).
 
 ## License
 

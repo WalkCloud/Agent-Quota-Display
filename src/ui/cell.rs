@@ -63,6 +63,12 @@ pub fn provider_color(id: &str) -> Color32 {
         "minimax" => Color32::from_rgb(255, 159, 67),   // 橙
         "volcengine" => Color32::from_rgb(40, 199, 172),// 青
         "bailian" => Color32::from_rgb(255, 106, 0),    // 阿里橙
+        "siliconflow" => Color32::from_rgb(0, 150, 136),  // 硅基青
+        "openrouter" => Color32::from_rgb(120, 120, 130), // 灰
+        "stepfun" => Color32::from_rgb(0, 122, 255),     // 阶跃蓝
+        "novita" => Color32::from_rgb(255, 149, 0),      // 橙
+        "mimo" => Color32::from_rgb(255, 105, 0),        // 小米橙
+        "mistral" => Color32::from_rgb(250, 80, 60),     // Mistral 橙红
         "deepseek" => Color32::from_rgb(77, 107, 254),  // 蓝
         _ => Color32::from_gray(160),
     }
@@ -85,6 +91,12 @@ pub fn provider_name(id: &str) -> &'static str {
         "minimax" => "MiniMax",
         "volcengine" => tr("方舟", "Ark"),
         "bailian" => tr("百炼", "Bailian"),
+        "siliconflow" => tr("硅基流动", "SiliconFlow"),
+        "openrouter" => "OpenRouter",
+        "stepfun" => tr("阶跃", "StepFun"),
+        "novita" => "Novita",
+        "mimo" => "MiMo",
+        "mistral" => "Mistral",
         "deepseek" => "DeepSeek",
         _ => tr("未知", "Unknown"),
     }
@@ -217,6 +229,17 @@ fn row(pen: &Pen, rect: Rect, row: Row<'_>, now: i64) {
     }
 }
 
+/// 额外窗口（月 / 积分 / 预算等）的一行：图例 + 名称 + 刷新时间。
+/// 百分比已显示在环心，这里不再重复，长标签也不会和百分比挤在一起。
+fn extra_row(pen: &Pen, rect: Rect, y: f32, color: Color32, label: &str, resets_at: Option<i64>, now: i64) {
+    let cy = rect.top() + y;
+    pen.circle(Pos2::new(rect.left() + 2.5, cy), 2.25, color);
+    pen.text(Pos2::new(rect.left() + 9.0, cy), Align2::LEFT_CENTER, label, fonts::regular(10.0), theme::ink(0.50));
+    let text = crate::util::reset_clock(resets_at, now, false);
+    let alpha = if text == "—" { 0.26 } else { 0.58 };
+    pen.text(Pos2::new(rect.right(), cy), Align2::RIGHT_CENTER, text, fonts::regular(10.0), theme::ink(alpha));
+}
+
 /// 画一个供应商单元格。`hot` = 鼠标正停在这一格上。
 pub fn paint_cell(pen: &Pen, snapshot: &ProviderSnapshot, rect: Rect, now: i64, hot: bool) {
     if hot {
@@ -290,9 +313,10 @@ pub fn paint_cell(pen: &Pen, snapshot: &ProviderSnapshot, rect: Rect, now: i64, 
             let five = snapshot.window(KEY_FIVE_HOUR);
             let weekly = snapshot.window(KEY_WEEKLY);
             if five.is_none() && weekly.is_none() {
-                // 只有别的窗口（比如月度）：整圈画的这一档占第一行
-                let label = windows.first().map(|w| window_label(&w.label)).unwrap_or_else(|| "—".to_string());
-                draw_row(ROW_Y[0], color_five, &label, windows.first());
+                // 只有别的窗口（月度 / 积分 / 预算）：整圈画第一档，下面列名称 + 刷新时间
+                for (i, w) in windows.iter().take(2).enumerate() {
+                    extra_row(pen, rect, ROW_Y[i], color_five, &window_label(&w.label), w.resets_at, now);
+                }
             } else {
                 draw_row(ROW_Y[0], color_five, tr("5h", "5h"), five);
                 draw_row(ROW_Y[1], color_weekly, tr("周", "wk"), weekly);

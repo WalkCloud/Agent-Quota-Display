@@ -166,6 +166,12 @@ pub struct Config {
     pub minimax: KeySiteCfg,
     pub volcengine: VolcCfg,
     pub bailian: VolcCfg,
+    pub siliconflow: KeySiteCfg,
+    pub openrouter: KeySiteCfg,
+    pub stepfun: KeySiteCfg,
+    pub novita: KeySiteCfg,
+    pub mimo: KeySiteCfg,
+    pub mistral: KeySiteCfg,
     pub deepseek: KeySiteCfg,
 }
 
@@ -189,6 +195,12 @@ impl Config {
                     && !self.bailian.access_key_id.trim().is_empty()
                     && !self.bailian.secret_access_key.trim().is_empty()
             }
+            crate::model::SILICONFLOW => self.siliconflow.enabled && self.siliconflow.has_key(),
+            crate::model::OPENROUTER => self.openrouter.enabled && self.openrouter.has_key(),
+            crate::model::STEPFUN => self.stepfun.enabled && self.stepfun.has_key(),
+            crate::model::NOVITA => self.novita.enabled && self.novita.has_key(),
+            crate::model::MIMO => self.mimo.enabled && self.mimo.has_key(),
+            crate::model::MISTRAL => self.mistral.enabled && self.mistral.has_key(),
             crate::model::DEEPSEEK => self.deepseek.enabled && self.deepseek.has_key(),
             _ => false,
         }
@@ -269,6 +281,38 @@ enabled = false
 access_key_id = ""
 secret_access_key = ""
 region = "cn-beijing"   # cn-beijing 国内；ap-southeast-1 新加坡
+
+# 硅基流动 SiliconFlow（余额）：https://cloud.siliconflow.cn 创建 Key
+[siliconflow]
+enabled = false
+api_key = ""
+site = "cn"          # cn = api.siliconflow.cn；en = api.siliconflow.com
+
+# OpenRouter（余额 = total_credits - total_usage）：https://openrouter.ai 创建 Key
+[openrouter]
+enabled = false
+api_key = ""
+
+# 阶跃 StepFun（余额）：https://platform.stepfun.com 创建 Key
+[stepfun]
+enabled = false
+api_key = ""
+site = "cn"          # cn = api.stepfun.com；en = api.stepfun.ai
+
+# Novita AI（余额）：https://novita.ai 创建 Key
+[novita]
+enabled = false
+api_key = ""
+
+# 小米 MiMo：sk- Key 查余额；tp- Key 查 Token Plan 积分包（自动识别）
+[mimo]
+enabled = false
+api_key = ""
+
+# Mistral（Vibe / API 预算套餐）：https://console.mistral.ai 创建 Key
+[mistral]
+enabled = false
+api_key = ""
 
 # DeepSeek（按量付费余额）：https://platform.deepseek.com 创建 Key
 [deepseek]

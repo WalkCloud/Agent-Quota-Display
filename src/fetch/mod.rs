@@ -13,7 +13,9 @@ pub mod deepseek;
 pub mod gemini;
 pub mod kimi;
 pub mod minimax;
+pub mod mistral;
 pub mod volcengine;
+pub mod wallet;
 pub mod zhipu;
 
 use crate::i18n::tr;
@@ -24,7 +26,8 @@ use std::time::{Duration, Instant};
 use crate::config::Config;
 use crate::model::{
     Content, FetchError, ProviderSnapshot, ProviderUpdate, BAILIAN, CLAUDE, CODEX, DEEPSEEK, GEMINI,
-    KIMI, LOW_REMAINING_PCT, MINIMAX, VOLCENGINE, ZHIPU,
+    KIMI, LOW_REMAINING_PCT, MIMO, MINIMAX, MISTRAL, NOVITA, OPENROUTER, SILICONFLOW, STEPFUN,
+    VOLCENGINE, ZHIPU,
 };
 use crate::store::QuotaCache;
 use crate::model::now as unix_now;
@@ -150,6 +153,12 @@ pub async fn fetch_one(
         MINIMAX => minimax::fetch(cfg, clients).await,
         VOLCENGINE => volcengine::fetch(cfg, clients).await,
         BAILIAN => bailian::fetch(cfg, clients).await,
+        SILICONFLOW => wallet::siliconflow(cfg, clients).await,
+        OPENROUTER => wallet::openrouter(cfg, clients).await,
+        STEPFUN => wallet::stepfun(cfg, clients).await,
+        NOVITA => wallet::novita(cfg, clients).await,
+        MIMO => wallet::mimo(cfg, clients).await,
+        MISTRAL => mistral::fetch(cfg, clients).await,
         DEEPSEEK => deepseek::fetch(cfg, clients).await,
         other => Err(FetchError::other(format!("未知供应商 {other}"))),
     }

@@ -92,6 +92,7 @@ pub fn window_label(label: &str) -> String {
         "月总额" => "mo total",
         "月编程" => "mo code",
         "日" | "daily" => "day",
+        "积分" | "credits" => "credits",
         "周 Opus" => "wk Opus",
         "周 Sonnet" => "wk Sonnet",
         "周 Fable" => "wk Fable",

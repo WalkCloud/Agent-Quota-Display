@@ -11,11 +11,18 @@ pub const KIMI: &str = "kimi";
 pub const MINIMAX: &str = "minimax";
 pub const VOLCENGINE: &str = "volcengine";
 pub const BAILIAN: &str = "bailian";
+pub const SILICONFLOW: &str = "siliconflow";
+pub const OPENROUTER: &str = "openrouter";
+pub const STEPFUN: &str = "stepfun";
+pub const NOVITA: &str = "novita";
+pub const MIMO: &str = "mimo";
+pub const MISTRAL: &str = "mistral";
 pub const DEEPSEEK: &str = "deepseek";
 
 /// 默认展示顺序（有配置 `display.show` 时按配置来）。
 pub const ALL_PROVIDERS: &[&str] = &[
-    CLAUDE, CODEX, GEMINI, ZHIPU, KIMI, MINIMAX, VOLCENGINE, BAILIAN, DEEPSEEK,
+    CLAUDE, CODEX, GEMINI, ZHIPU, KIMI, MINIMAX, VOLCENGINE, BAILIAN, SILICONFLOW, OPENROUTER,
+    STEPFUN, NOVITA, MIMO, MISTRAL, DEEPSEEK,
 ];
 
 /// 剩余 ≤ 这个百分比算告急（弧变红、查询加密）。

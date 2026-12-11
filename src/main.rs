@@ -208,6 +208,23 @@ fn demo_snapshots() -> BTreeMap<String, model::ProviderSnapshot> {
         model::BAILIAN.to_string(),
         windows(model::BAILIAN, Some("Token Plan"), vec![five(29.0, 135), weekly(98.0, 4 * 1440 + 180), WindowQuota::new(KEY_MONTHLY, "月", 10.0, at(20 * 1440))]),
     );
+    let bal = |id: &str, amount: f64, cur: &str| {
+        let mut s = ProviderSnapshot::new(id);
+        s.apply(None, Content::Balance(Balance { amount, currency: cur.to_string() }), now - 3 * 60);
+        s
+    };
+    map.insert(model::SILICONFLOW.to_string(), bal(model::SILICONFLOW, 3.5, "CNY"));
+    map.insert(model::OPENROUTER.to_string(), bal(model::OPENROUTER, 7.5, "USD"));
+    map.insert(model::STEPFUN.to_string(), bal(model::STEPFUN, 20.0, "CNY"));
+    map.insert(model::NOVITA.to_string(), bal(model::NOVITA, 12.34, "USD"));
+    map.insert(
+        model::MIMO.to_string(),
+        windows(model::MIMO, Some("Token Plan"), vec![WindowQuota::new("credits", "积分", 25.0, at(20 * 1440))]),
+    );
+    map.insert(
+        model::MISTRAL.to_string(),
+        windows(model::MISTRAL, None, vec![WindowQuota::new("vibe", "Vibe", 40.0, at(20 * 1440)), WindowQuota::new("api", "API", 10.0, at(20 * 1440))]),
+    );
     let mut deepseek = ProviderSnapshot::new(model::DEEPSEEK);
     deepseek.apply(None, Content::Balance(Balance { amount: 120.5, currency: "CNY".to_string() }), now - 5 * 60);
     map.insert(model::DEEPSEEK.to_string(), deepseek);
