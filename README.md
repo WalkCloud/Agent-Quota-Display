@@ -5,7 +5,7 @@
 **把 AI Coding Plan 的额度，变成桌面上的一排圆环。**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Rust 1.85+](https://img.shields.io/badge/Rust-1.85%2B-orange?logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![Rust 1.88+](https://img.shields.io/badge/Rust-1.88%2B-orange?logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey)](#平台支持)
 [![GitHub stars](https://img.shields.io/github/stars/WalkCloud/Agent-Quota-Display?style=social)](https://github.com/WalkCloud/Agent-Quota-Display/stargazers)
 
@@ -76,7 +76,7 @@
 
 ## 快速开始
 
-需要 Rust 工具链（[rustup](https://rustup.rs)，1.85+，edition 2024）。
+需要 Rust 工具链（[rustup](https://rustup.rs)，1.88+，edition 2024）。
 
 ### macOS
 
@@ -179,7 +179,7 @@ api_key = ""
 | Gemini（本地） | 1 分钟 |
 | 国内套餐 | 5 分钟 |
 
-网络超时 / 连接被重置这类临时故障：当场重试最多 3 次，仍失败 45 秒后再查；只有 401 / 403 / 429 才退避 10 分钟。成功即恢复正常间隔。各家并发查询，慢的一家不挡别人。
+网络超时 / 连接被重置这类临时故障：当场重试最多 3 次，仍失败 45 秒后再查；只有 401 / 403 / 429 才退避 10 分钟。成功即恢复正常间隔。各家并发查询，慢的一家不挡别人。**任一窗口剩余 ≤ 20% 时，该家加密到 30 秒一查**，额度耗尽后小组件尽快反映，而不是等满常规间隔还显示旧值。
 
 ## 数据来源与隐私
 
@@ -194,6 +194,8 @@ api_key = ""
 <summary><b>Claude 格显示「未检测到 CLI 登录」？</b></summary>
 
 本组件读的是 Claude Code CLI 的登录（钥匙串 `Claude Code-credentials` / 凭证文件）。只登录了 Claude 桌面应用、没装或没登录 CLI 的机器上无法出数——在终端运行一次 `claude` 并登录即可。
+
+账号近 5 小时没使用时，Anthropic 会省略 5h 窗口；组件会把它显示为**满额（未开始）**，保证圆环上下两弧都在。
 </details>
 
 <details>

@@ -129,6 +129,13 @@ pub fn parse_usage(body: &Value) -> Option<ProviderUpdate> {
     if windows.is_empty() {
         return None;
     }
+    // 账号近 5 小时没用时 Anthropic 会省略 five_hour（null）。只要读到了周窗口，
+    // 就说明 5h 窗口存在只是还没开始：补一个满额、无重置时间的 5h，保证圆环两弧都在。
+    if !windows.iter().any(|w| w.key == "five_hour")
+        && windows.iter().any(|w| w.key == "seven_day")
+    {
+        windows.push(WindowQuota::new("five_hour", "5h", 0.0, None));
+    }
     // five_hour / weekly 排前面，界面好取
     windows.sort_by_key(|w| match w.key.as_str() {
         "five_hour" => 0,
@@ -195,6 +202,18 @@ mod tests {
         assert!(windows[0].resets_at.is_some());
         assert_eq!(windows[1].key, "seven_day");
         assert!(windows[1].resets_at.is_none());
+    }
+
+    #[test]
+    fn idle_account_gets_a_full_unstarted_five_hour() {
+        // 近 5 小时没用：Anthropic 省略 five_hour，只给周窗口
+        let body = json!({ "seven_day": {"utilization": 45.0, "resets_at": "2026-12-14T00:00:00Z"} });
+        let update = parse_usage(&body).expect("有周窗口就该出数");
+        let Content::Windows { windows } = update.content else { panic!() };
+        let five = windows.iter().find(|w| w.key == "five_hour").expect("应补出未开始的 5h");
+        assert!((five.used_pct - 0.0).abs() < 1e-9, "未开始 = 满额");
+        assert!(five.resets_at.is_none(), "未开始没有重置时间");
+        assert_eq!(windows[0].key, "five_hour", "5h 排最前");
     }
 
     #[test]

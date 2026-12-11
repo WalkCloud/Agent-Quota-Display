@@ -17,6 +17,9 @@ pub const ALL_PROVIDERS: &[&str] = &[
     CLAUDE, CODEX, GEMINI, ZHIPU, KIMI, MINIMAX, VOLCENGINE, DEEPSEEK,
 ];
 
+/// 剩余 ≤ 这个百分比算告急（弧变红、查询加密）。
+pub const LOW_REMAINING_PCT: f64 = 20.0;
+
 /// 窗口 key 的约定值。界面把 `five_hour` 画进圆环上弧、`weekly` 画进下弧，
 /// 其余窗口只在悬停明细里列出。
 pub const KEY_FIVE_HOUR: &str = "five_hour";

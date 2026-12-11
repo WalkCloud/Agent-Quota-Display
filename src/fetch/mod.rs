@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 
 use crate::config::Config;
 use crate::model::{
-    FetchError, ProviderSnapshot, ProviderUpdate, CLAUDE, CODEX, DEEPSEEK, GEMINI, KIMI,
-    MINIMAX, VOLCENGINE, ZHIPU,
+    Content, FetchError, ProviderSnapshot, ProviderUpdate, CLAUDE, CODEX, DEEPSEEK, GEMINI, KIMI,
+    LOW_REMAINING_PCT, MINIMAX, VOLCENGINE, ZHIPU,
 };
 use crate::store::QuotaCache;
 use crate::model::now as unix_now;
@@ -41,6 +41,22 @@ const BACKOFF: u64 = 600;
 
 /// 临时网络故障后的重试间隔（秒）。
 const RETRY_TRANSIENT: u64 = 45;
+
+/// 接近用完时的查询间隔（秒）：额度耗尽后小组件要尽快反映，不能等满常规间隔还显示旧值。
+const NEAR_CAP_INTERVAL: u64 = 30;
+
+/// 实际查询间隔：任一窗口剩余 ≤ 告急阈值时加密到 [`NEAR_CAP_INTERVAL`]，否则用常规间隔。
+fn poll_interval(id: &str, snap: &ProviderSnapshot) -> u64 {
+    let base = interval_for(id);
+    let near = match &snap.content {
+        Content::Windows { windows } => {
+            let now = unix_now();
+            windows.iter().any(|w| w.remaining_pct(now) <= LOW_REMAINING_PCT)
+        }
+        _ => false,
+    };
+    if near { base.min(NEAR_CAP_INTERVAL) } else { base }
+}
 
 /// 两个共享的 HTTP 客户端：
 /// - `http`：正常请求，rustls + gzip。
@@ -237,7 +253,10 @@ pub fn spawn_scheduler(cfg: Arc<Mutex<Config>>, bus: Arc<Bus>) {
                     let results =
                         rt.block_on(fetch_concurrent(&due, &config, &clients, &gemini_conn));
                     for (id, result) in results {
-                        let interval = interval_for(id);
+                        let (backoff, transient) = match &result {
+                            Ok(_) => (false, false),
+                            Err(e) => (e.backoff, e.transient),
+                        };
                         let snapshot = bus
                             .snapshot_of(id)
                             .unwrap_or_else(|| ProviderSnapshot::new(id));
@@ -245,27 +264,22 @@ pub fn spawn_scheduler(cfg: Arc<Mutex<Config>>, bus: Arc<Bus>) {
                             Ok(update) => {
                                 let mut s = snapshot;
                                 s.apply(update.plan, update.content, unix_now());
-                                next_due.insert(
-                                    id.to_string(),
-                                    Instant::now() + Duration::from_secs(interval),
-                                );
                                 s
                             }
                             Err(e) => {
                                 let mut s = snapshot;
                                 s.fail(e.msg);
-                                let wait = if e.backoff {
-                                    BACKOFF
-                                } else if e.transient {
-                                    RETRY_TRANSIENT
-                                } else {
-                                    interval
-                                };
-                                next_due
-                                    .insert(id.to_string(), Instant::now() + Duration::from_secs(wait));
                                 s
                             }
                         };
+                        let wait = if backoff {
+                            BACKOFF
+                        } else if transient {
+                            RETRY_TRANSIENT
+                        } else {
+                            poll_interval(id, &snapshot)
+                        };
+                        next_due.insert(id.to_string(), Instant::now() + Duration::from_secs(wait));
                         bus.store(snapshot);
                     }
                     save_cache(&bus);

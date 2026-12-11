@@ -9,7 +9,7 @@ use std::sync::Arc;
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
 /// 剩余 ≤ 20% 算告急。
-pub const LOW: f64 = 20.0;
+pub const LOW: f64 = crate::model::LOW_REMAINING_PCT;
 pub const LOW_RED: Color32 = Color32::from_rgb(255, 69, 59);
 /// 上次查询失败、显示的是旧数据。
 pub const WARN: Color32 = Color32::from_rgb(255, 159, 10);
