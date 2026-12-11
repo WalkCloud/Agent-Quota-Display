@@ -75,6 +75,17 @@
 
 ## 快速开始
 
+### 预编译一键安装包（推荐）
+
+到 [Releases](https://github.com/WalkCloud/Agent-Quota-Display/releases/latest) 下载：
+
+- **macOS**：`Agent-Quota-Display-<版本>-macOS.pkg` 双击安装到 `/Applications`；或 `-macOS.zip` 解压后把 `.app` 拖进 Applications。
+- **Windows**：`Agent-Quota-Display-<版本>-Windows-Setup.exe` 双击安装，可选「开机自启」。
+
+构建为 ad-hoc / 未签名。macOS 首次启动：右键 app → **打开**（或在系统设置 → 隐私与安全性里允许）；Windows SmartScreen：**更多信息 → 仍要运行**。
+
+### 从源码构建
+
 需要 Rust 工具链（[rustup](https://rustup.rs)，1.88+，edition 2024）。
 
 ### macOS

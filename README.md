@@ -76,6 +76,17 @@ Coding-plan providers render the double-arc ring; pay-as-you-go wallets show a b
 
 ## Quick Start
 
+### Prebuilt installers (one-click, recommended)
+
+Download from [Releases](https://github.com/WalkCloud/Agent-Quota-Display/releases/latest):
+
+- **macOS**: `Agent-Quota-Display-<version>-macOS.pkg` — double-click to install into `/Applications`; or `-macOS.zip` — unzip and drag the `.app` to Applications.
+- **Windows**: `Agent-Quota-Display-<version>-Windows-Setup.exe` — double-click; optional "run at login".
+
+Builds are ad-hoc / unsigned. macOS first launch: right-click the app → **Open** (or allow it in System Settings → Privacy & Security). Windows SmartScreen: **More info → Run anyway**.
+
+### Build from source
+
 Requires a Rust toolchain ([rustup](https://rustup.rs), 1.88+, edition 2024).
 
 ### macOS
