@@ -163,6 +163,7 @@ pub struct Config {
     pub kimi: KeySiteCfg,
     pub minimax: KeySiteCfg,
     pub volcengine: VolcCfg,
+    pub bailian: VolcCfg,
     pub deepseek: KeySiteCfg,
 }
 
@@ -180,6 +181,11 @@ impl Config {
                 self.volcengine.enabled
                     && !self.volcengine.access_key_id.trim().is_empty()
                     && !self.volcengine.secret_access_key.trim().is_empty()
+            }
+            crate::model::BAILIAN => {
+                self.bailian.enabled
+                    && !self.bailian.access_key_id.trim().is_empty()
+                    && !self.bailian.secret_access_key.trim().is_empty()
             }
             crate::model::DEEPSEEK => self.deepseek.enabled && self.deepseek.has_key(),
             _ => false,
@@ -251,6 +257,14 @@ enabled = false
 access_key_id = ""
 secret_access_key = ""
 region = "cn-beijing"
+
+# 阿里云百炼 Token Plan（个人版）：填控制台 AccessKey ID / Secret（不是推理 Key）。
+# RAM 子账号需主账号额外授权 modelstudio:GenerateCLIAccessToken 与 Token Plan 只读权限
+[bailian]
+enabled = false
+access_key_id = ""
+secret_access_key = ""
+region = "cn-beijing"   # cn-beijing 国内；ap-southeast-1 新加坡
 
 # DeepSeek（按量付费余额）：https://platform.deepseek.com 创建 Key
 [deepseek]

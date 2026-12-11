@@ -2,7 +2,7 @@
 //!
 //! ```text
 //!            ╭─────╮             环：外径 54pt，线宽 5.5pt，上弧短、下弧长，中间断开
-//!           │  78%  │            环心：5 小时窗口还剩多少
+//!          │ 78% 周 │           环心：最长周期（月→周→5h）的剩余 + 小字标注
 //!            ╰─────╯
 //!   ● GLM           max          名称 + 档位
 //!   ● 5h     78%     22:38      上弧的图例 · 剩余 · 几点刷新
@@ -13,7 +13,7 @@
 
 use egui::{Align2, Color32, Pos2, Rect, Vec2};
 
-use crate::model::{Balance, Content, ProviderSnapshot, KEY_FIVE_HOUR, KEY_WEEKLY};
+use crate::model::{Balance, Content, ProviderSnapshot, KEY_FIVE_HOUR, KEY_MONTHLY, KEY_WEEKLY};
 use crate::util::reset_clock;
 use super::fonts;
 use super::theme::{self, Pen, LOW, LOW_RED, WARN};
@@ -55,6 +55,7 @@ pub fn provider_color(id: &str) -> Color32 {
         "kimi" => Color32::from_rgb(48, 209, 89),       // 绿
         "minimax" => Color32::from_rgb(255, 159, 67),   // 橙
         "volcengine" => Color32::from_rgb(40, 199, 172),// 青
+        "bailian" => Color32::from_rgb(255, 106, 0),    // 阿里橙
         "deepseek" => Color32::from_rgb(77, 107, 254),  // 蓝
         _ => Color32::from_gray(160),
     }
@@ -76,6 +77,7 @@ pub fn provider_name(id: &str) -> &'static str {
         "kimi" => "Kimi",
         "minimax" => "MiniMax",
         "volcengine" => "方舟",
+        "bailian" => "百炼",
         "deepseek" => "DeepSeek",
         _ => "未知",
     }
@@ -105,26 +107,34 @@ fn arc_fill(pen: &Pen, center: Pos2, sector: (f32, f32), remaining: Option<f64>,
     theme::arc_band(pen, center, radius, RING_W, sector.0, end, fill, tip);
 }
 
-/// 环心的大字：5 小时窗口剩余（没有 5 小时就看周窗口）。返回 (文字, 颜色, 字号)。
-fn hero(snapshot: &ProviderSnapshot, now: i64) -> (String, Color32, f32) {
+/// 环心的大字：最长周期的剩余（月 → 周 → 5h），比一眼即逝的 5h 更有参考价值；
+/// 附一个小字标注是哪一个窗口，避免和上下两条弧混淆。返回 (文字, 颜色, 字号, 标注)。
+fn hero(snapshot: &ProviderSnapshot, now: i64) -> (String, Color32, f32, Option<String>) {
     let muted = theme::white(0.30);
     match &snapshot.content {
         Content::Windows { windows } => {
             let pick = snapshot
-                .window(KEY_FIVE_HOUR)
+                .window(KEY_MONTHLY)
                 .or_else(|| snapshot.window(KEY_WEEKLY))
+                .or_else(|| snapshot.window(KEY_FIVE_HOUR))
                 .or_else(|| windows.first());
             match pick {
                 Some(w) => {
                     let remaining = w.remaining_pct(now);
                     let color = if remaining <= LOW { LOW_RED } else { theme::white(0.96) };
-                    (format!("{}%", remaining.round() as i32), color, 13.5)
+                    let caption = match w.key.as_str() {
+                        KEY_MONTHLY => "月".to_string(),
+                        KEY_WEEKLY => "周".to_string(),
+                        KEY_FIVE_HOUR => "5h".to_string(),
+                        _ => w.label.clone(),
+                    };
+                    (format!("{}%", remaining.round() as i32), color, 13.5, Some(caption))
                 }
-                None => ("—".to_string(), muted, 13.5),
+                None => ("—".to_string(), muted, 13.5, None),
             }
         }
-        Content::Balance(b) => (balance_text(b), theme::white(0.96), 13.0),
-        Content::Empty => ("—".to_string(), muted, 13.5),
+        Content::Balance(b) => (balance_text(b), theme::white(0.96), 13.0, None),
+        Content::Empty => ("—".to_string(), muted, 13.5, None),
     }
 }
 
@@ -228,9 +238,15 @@ pub fn paint_cell(pen: &Pen, snapshot: &ProviderSnapshot, rect: Rect, now: i64, 
         }
     }
 
-    // 环心
-    let (text, color, size) = hero(snapshot, now);
-    pen.text(center + Vec2::new(0.0, 0.5), Align2::CENTER_CENTER, text, fonts::semibold(size), color);
+    // 环心：最长周期剩余 + 小字标注
+    let (text, color, size, caption) = hero(snapshot, now);
+    match caption {
+        Some(c) => {
+            pen.text(center + Vec2::new(0.0, -3.0), Align2::CENTER_CENTER, text, fonts::semibold(size), color);
+            pen.text(center + Vec2::new(0.0, 10.0), Align2::CENTER_CENTER, c, fonts::regular(8.0), theme::white(0.45));
+        }
+        None => pen.text(center + Vec2::new(0.0, 0.5), Align2::CENTER_CENTER, text, fonts::semibold(size), color),
+    }
 
     // 名称 + 档位
     let name_y = rect.top() + NAME_Y;

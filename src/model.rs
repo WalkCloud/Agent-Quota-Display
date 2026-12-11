@@ -10,11 +10,12 @@ pub const ZHIPU: &str = "zhipu";
 pub const KIMI: &str = "kimi";
 pub const MINIMAX: &str = "minimax";
 pub const VOLCENGINE: &str = "volcengine";
+pub const BAILIAN: &str = "bailian";
 pub const DEEPSEEK: &str = "deepseek";
 
 /// 默认展示顺序（有配置 `display.show` 时按配置来）。
 pub const ALL_PROVIDERS: &[&str] = &[
-    CLAUDE, CODEX, GEMINI, ZHIPU, KIMI, MINIMAX, VOLCENGINE, DEEPSEEK,
+    CLAUDE, CODEX, GEMINI, ZHIPU, KIMI, MINIMAX, VOLCENGINE, BAILIAN, DEEPSEEK,
 ];
 
 /// 剩余 ≤ 这个百分比算告急（弧变红、查询加密）。

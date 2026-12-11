@@ -202,6 +202,10 @@ fn demo_snapshots() -> BTreeMap<String, model::ProviderSnapshot> {
         model::VOLCENGINE.to_string(),
         windows(model::VOLCENGINE, None, vec![five(100.0, 40), weekly(100.0, 2 * 1440)]),
     );
+    map.insert(
+        model::BAILIAN.to_string(),
+        windows(model::BAILIAN, Some("Token Plan"), vec![five(29.0, 135), weekly(98.0, 4 * 1440 + 180), WindowQuota::new(KEY_MONTHLY, "月", 10.0, at(20 * 1440))]),
+    );
     let mut deepseek = ProviderSnapshot::new(model::DEEPSEEK);
     deepseek.apply(None, Content::Balance(Balance { amount: 120.5, currency: "CNY".to_string() }), now - 5 * 60);
     map.insert(model::DEEPSEEK.to_string(), deepseek);

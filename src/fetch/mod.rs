@@ -6,6 +6,7 @@
 //!
 //! 程序不做任何代理判断或设置：直连也好、TUN 也好、系统代理也好，都由系统决定。
 
+pub mod bailian;
 pub mod claude;
 pub mod codex;
 pub mod deepseek;
@@ -21,8 +22,8 @@ use std::time::{Duration, Instant};
 
 use crate::config::Config;
 use crate::model::{
-    Content, FetchError, ProviderSnapshot, ProviderUpdate, CLAUDE, CODEX, DEEPSEEK, GEMINI, KIMI,
-    LOW_REMAINING_PCT, MINIMAX, VOLCENGINE, ZHIPU,
+    Content, FetchError, ProviderSnapshot, ProviderUpdate, BAILIAN, CLAUDE, CODEX, DEEPSEEK, GEMINI,
+    KIMI, LOW_REMAINING_PCT, MINIMAX, VOLCENGINE, ZHIPU,
 };
 use crate::store::QuotaCache;
 use crate::model::now as unix_now;
@@ -147,6 +148,7 @@ pub async fn fetch_one(
         KIMI => kimi::fetch(cfg, clients).await,
         MINIMAX => minimax::fetch(cfg, clients).await,
         VOLCENGINE => volcengine::fetch(cfg, clients).await,
+        BAILIAN => bailian::fetch(cfg, clients).await,
         DEEPSEEK => deepseek::fetch(cfg, clients).await,
         other => Err(FetchError::other(format!("未知供应商 {other}"))),
     }
