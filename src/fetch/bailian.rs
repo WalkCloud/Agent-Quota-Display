@@ -102,7 +102,7 @@ async fn mint_token(client: &reqwest::Client, ak: &str, sk: &str, mint_host: &st
     }
     let resp = req.send().await.map_err(|e| FetchError::network(&e))?;
     let status = resp.status();
-    let text = resp.text().await.map_err(|e| FetchError::other(format!("读取响应失败：{e}")))?;
+    let text = resp.text().await.map_err(|e| FetchError::other(format!("{}{e}", tr("读取响应失败：", "Failed to read the response: "))))?;
     let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     if status.is_success()
         && let Some(tok) = body.get("cliAccessToken").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty())
@@ -139,7 +139,7 @@ async fn ask_usage(client: &reqwest::Client, token: &str, gateway: &str, action:
         .await
         .map_err(|e| FetchError::network(&e))?;
     let status = resp.status();
-    let text = resp.text().await.map_err(|e| FetchError::other(format!("读取响应失败：{e}")))?;
+    let text = resp.text().await.map_err(|e| FetchError::other(format!("{}{e}", tr("读取响应失败：", "Failed to read the response: "))))?;
     if !status.is_success() {
         return Err(FetchError::http(status.as_u16(), &text));
     }

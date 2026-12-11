@@ -336,6 +336,40 @@ impl Config {
             Err(e) => (Self::default(), format!("config.toml 读取失败：{e}")),
         }
     }
+
+    /// 配置文件自 `stamp` 之后改过就重新读一遍：`Some((新的 stamp, 读到的配置或错误说明))`。
+    /// 文件没变、或者暂时读不到（正被编辑器替换）时返回 `None`，调用方继续用旧配置。
+    /// 不会创建文件，读错了也不改动磁盘上的任何东西。
+    pub fn reload_if_changed(stamp: FileStamp) -> Option<(FileStamp, Result<Self, String>)> {
+        Self::reload_file(&config_path(), stamp)
+    }
+
+    fn reload_file(path: &std::path::Path, stamp: FileStamp) -> Option<(FileStamp, Result<Self, String>)> {
+        let now = FileStamp::of(path);
+        if now == stamp || now.modified.is_none() {
+            return None;
+        }
+        let result = match std::fs::read_to_string(path) {
+            Ok(text) => toml::from_str(&text).map_err(|e| format!("config.toml 解析失败：{e}")),
+            // 没读到内容（只写了一半）：当作没变，下一轮再读
+            Err(_) => return None,
+        };
+        Some((now, result))
+    }
+}
+
+/// 文件的“版本”：修改时间加长度。两者都没变就当作没改过。
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct FileStamp {
+    modified: Option<std::time::SystemTime>,
+    len: Option<u64>,
+}
+
+impl FileStamp {
+    pub fn of(path: &std::path::Path) -> Self {
+        let meta = std::fs::metadata(path).ok();
+        Self { modified: meta.as_ref().and_then(|m| m.modified().ok()), len: meta.as_ref().map(|m| m.len()) }
+    }
 }
 
 /// UI / 调度线程共享的配置。
@@ -395,5 +429,35 @@ api_key = "k"
 "#;
         let cfg: Config = toml::from_str(text).unwrap();
         assert!((cfg.display.zoom - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn reloads_only_after_the_file_changes() {
+        use std::time::{Duration, SystemTime};
+        let dir = std::env::temp_dir().join(format!("aqd-config-reload-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        // 显式拨动修改时间，不让测试依赖文件系统的时间精度
+        let write = |text: &str, secs: u64| {
+            std::fs::write(&path, text).unwrap();
+            let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+            file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + secs)).unwrap();
+        };
+
+        write("[display]\nzoom = 1.0\n", 0);
+        let stamp = FileStamp::of(&path);
+        assert!(Config::reload_file(&path, stamp).is_none(), "没改过不该重读");
+
+        write("[display]\nzoom = 2.0\n", 10); // 长度没变，只有修改时间变了
+        let (stamp, cfg) = Config::reload_file(&path, stamp).unwrap();
+        assert_eq!(cfg.unwrap().display.zoom_factor(), 2.0);
+        assert!(Config::reload_file(&path, stamp).is_none());
+
+        write("[display]\nzoom = \n", 20); // 写坏了：报错，但不碰文件
+        let (_, cfg) = Config::reload_file(&path, stamp).unwrap();
+        assert!(cfg.unwrap_err().contains("解析失败"));
+        assert!(path.is_file());
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

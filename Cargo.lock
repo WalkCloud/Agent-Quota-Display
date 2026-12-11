@@ -140,6 +140,7 @@ dependencies = [
  "dirs",
  "eframe",
  "egui",
+ "egui_system_font_provider",
  "hex",
  "hmac",
  "log",

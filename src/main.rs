@@ -3,11 +3,16 @@
 //! 纯 Rust 实现（Mac + Windows），不依赖任何第三方应用的数据：
 //! 国内套餐的 Key 填在自己的 config.toml 里，官方 CLI 账号读其各自的登录存储。
 
+// Windows 上用 GUI 子系统：双击 exe、开机自启时不会带出一个黑色终端窗口。
+// 命令行模式（--help / --once / --install …）在 main 里把输出接回调用它的终端。
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
 mod config;
 mod fetch;
 mod i18n;
 mod model;
 mod platform;
+mod render;
 mod store;
 mod ui;
 mod util;
@@ -17,6 +22,7 @@ use std::sync::{Arc, Mutex};
 
 use config::Config;
 use fetch::{Bus, Clients};
+use i18n::tr;
 use model::{Content, ProviderUpdate};
 use store::QuotaCache;
 
@@ -26,27 +32,32 @@ fn main() {
     i18n::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
+        // 图形界面：不接终端，也不往终端写东西
+        None => run_gui(),
+        Some("--demo") => run_demo(),
+        // 其余都是命令行模式：exe 是 GUI 子系统，先把输出接回调用它的终端
+        other => {
+            platform::attach_console();
+            cli(other);
+        }
+    }
+}
+
+/// 命令行模式（已接好终端）。
+fn cli(mode: Option<&str>) {
+    match mode {
         Some("--version") | Some("-V") => {
             println!("agent-quota-display {VERSION}");
         }
-        Some("--help") | Some("-h") => {
-            println!("Agent-Quota-Display {VERSION}");
-            println!("用法：agent-quota-display [选项]");
-            println!("  （无参数）        启动桌面小组件");
-            println!("  --install         设置开机自启");
-            println!("  --uninstall       取消开机自启");
-            println!("  --once            查询一次所有已启用的供应商并打印结果（密钥不回显）");
-            println!("  --demo            用示例数据预览界面（不发任何网络请求）");
-            println!("  --version         打印版本");
-        }
+        Some("--help") | Some("-h") => print_help(),
         Some("--install") => {
             std::process::exit(match platform::install_autostart() {
                 Ok(()) => {
-                    println!("已设置开机自启。");
+                    println!("{}", tr("已设置开机自启。", "Launch at login enabled."));
                     0
                 }
                 Err(e) => {
-                    eprintln!("设置开机自启失败：{e}");
+                    eprintln!("{}{e}", tr("设置开机自启失败：", "Failed to enable launch at login: "));
                     1
                 }
             });
@@ -54,11 +65,11 @@ fn main() {
         Some("--uninstall") => {
             std::process::exit(match platform::uninstall_autostart() {
                 Ok(()) => {
-                    println!("已取消开机自启。");
+                    println!("{}", tr("已取消开机自启。", "Launch at login disabled."));
                     0
                 }
                 Err(e) => {
-                    eprintln!("取消开机自启失败：{e}");
+                    eprintln!("{}{e}", tr("取消开机自启失败：", "Failed to disable launch at login: "));
                     1
                 }
             });
@@ -66,47 +77,32 @@ fn main() {
         Some("--once") => {
             std::process::exit(run_once());
         }
-        Some("--demo") => run_demo(),
         Some(other) => {
-            eprintln!("未知参数 {other}（--help 查看用法）");
+            eprintln!("{}{other}{}", tr("未知参数 ", "Unknown argument "), tr("（--help 查看用法）", " (see --help)"));
             std::process::exit(2);
         }
-        None => run_gui(),
+        None => unreachable!(),
     }
 }
 
-/// GUI：启动调度线程 + 透明窗口。
+fn print_help() {
+    println!("Agent-Quota-Display {VERSION}");
+    println!("{}", tr("用法：agent-quota-display [选项]", "Usage: agent-quota-display [options]"));
+    println!("  {}", tr("（无参数）        启动桌面小组件", "(no args)         start the desktop widget"));
+    println!("  --install         {}", tr("设置开机自启", "enable launch at login"));
+    println!("  --uninstall       {}", tr("取消开机自启", "disable launch at login"));
+    println!("  --once            {}", tr("查询一次所有已启用的供应商并打印结果（密钥不回显）", "query every enabled provider once and print the result (keys are never echoed)"));
+    println!("  --demo            {}", tr("用示例数据预览界面（不发任何网络请求）", "preview the UI with sample data (no network requests)"));
+    println!("  --version         {}", tr("打印版本", "print the version"));
+}
+
+/// GUI：启动调度线程 + 桌面窗口。
 fn run_gui() {
     let (cfg, config_error) = Config::load_or_create();
     let cfg = Arc::new(Mutex::new(cfg));
     let bus = Arc::new(Bus::new(QuotaCache::load()));
     fetch::spawn_scheduler(cfg.clone(), bus.clone());
-    run_window(cfg, bus, config_error);
-}
-
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-fn run_window(cfg: Arc<Mutex<Config>>, bus: Arc<Bus>, config_error: String) {
-    // 先克隆配置再算尺寸：同一表达式里锁两次会自死锁
-    let (count, columns) = {
-        let c = cfg.lock().unwrap();
-        (c.shown_providers().len(), c.display.columns)
-    };
-    let panel_size = ui::cell::content_size(count, columns);
-    let options = ui::app::native_options(panel_size);
-    eframe::run_native(
-        "Agent-Quota-Display",
-        options,
-        Box::new(move |cc| {
-            ui::app::install_fonts(cc);
-            Ok(Box::new(ui::app::App::new(cfg, bus, config_error)))
-        }),
-    )
-    .expect("窗口创建失败");
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn run_window(_cfg: Arc<Mutex<Config>>, _bus: Arc<Bus>, _config_error: String) {
-    eprintln!("此平台暂不支持图形界面");
+    platform::run_window(cfg, bus, Arc::new(Mutex::new(config_error)));
 }
 
 /// --demo：用示例数据把各种状态都画出来（正常 / 告急 / 用完 / 余额 / 未配置 / 数据过期），
@@ -121,36 +117,9 @@ fn run_demo() {
     if let Ok(columns) = std::env::var("AQD_COLUMNS") {
         cfg.display.columns = columns.trim().parse().unwrap_or(0);
     }
-    let forced_hover = std::env::var("AQD_HOVER").ok().filter(|s| !s.is_empty());
-    let forced_ppp =
-        std::env::var("AQD_PPP").ok().and_then(|s| s.trim().parse::<f32>().ok()).filter(|v| *v > 0.0);
-
-    let panel_size = ui::cell::content_size(cfg.shown_providers().len(), cfg.display.columns);
-    let demo_pos = std::env::var("AQD_POS").ok().and_then(|s| {
-        let (x, y) = s.split_once(',')?;
-        Some(egui::pos2(x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?))
-    });
-    let options = ui::app::native_options_at(panel_size, demo_pos);
     let cfg = Arc::new(Mutex::new(cfg));
     let bus = Arc::new(Bus::new(QuotaCache { snapshots: demo_snapshots() }));
-    eframe::run_native(
-        "Agent-Quota-Display",
-        options,
-        Box::new(move |cc| {
-            ui::app::install_fonts(cc);
-            let mut app = ui::app::App::new(Arc::clone(&cfg), Arc::clone(&bus), String::new());
-            app.forced_hover = forced_hover.clone();
-            app.forced_ppp = forced_ppp;
-            if let Some((x, y)) = std::env::var("AQD_POS").ok().and_then(|s| {
-                let (x, y) = s.split_once(',')?;
-                Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?))
-            }) {
-                app.set_panel_origin(egui::pos2(x, y));
-            }
-            Ok(Box::new(app))
-        }),
-    )
-    .expect("窗口创建失败");
+    platform::run_window_with(cfg, bus, Arc::default(), ui::app::Preview::from_env());
 }
 
 /// 示例数据：覆盖界面上会出现的每一种状态。
@@ -239,14 +208,14 @@ fn run_once() -> i32 {
     let rt = match tokio::runtime::Runtime::new() {
         Ok(rt) => rt,
         Err(e) => {
-            eprintln!("无法启动 tokio runtime：{e}");
+            eprintln!("{}{e}", tr("无法启动 tokio runtime：", "Could not start the tokio runtime: "));
             return 1;
         }
     };
     let clients = match Clients::new() {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("无法创建 HTTP 客户端：{e}");
+            eprintln!("{}{e}", tr("无法创建 HTTP 客户端：", "Could not create the HTTP client: "));
             return 1;
         }
     };
@@ -261,7 +230,7 @@ fn run_once() -> i32 {
             Ok(update) => println!("{}", describe_update(&update)),
             Err(e) => {
                 failures += 1;
-                println!("失败：{}", e.msg);
+                println!("{}{}", tr("失败：", "Failed: "), e.msg);
             }
         }
     }
@@ -272,27 +241,27 @@ fn describe_update(update: &ProviderUpdate) -> String {
     match &update.content {
         Content::Windows { windows } => {
             if windows.is_empty() {
-                return "没有窗口".into();
+                return tr("没有窗口", "no windows").into();
             }
             let now = model::now();
             windows
                 .iter()
                 .map(|w| {
                     let remaining = w.remaining_pct(now) as i32;
-                    let mut text = format!("{} 已用{}%（剩 {}%）", w.label, w.used_pct as i32, remaining);
+                    let mut text = format!("{} {}{}% ({} {}%)", w.label, tr("已用", "used "), w.used_pct as i32, tr("剩", "left "), remaining);
                     let clock = util::reset_clock(w.resets_at, now, true);
                     if clock != "—" {
-                        text.push_str(&format!("，{clock} 刷新"));
+                        text.push_str(&format!("{}{clock}{}", tr("，", ", "), tr(" 刷新", " reset")));
                     }
                     text
                 })
                 .collect::<Vec<_>>()
-                .join("；")
+                .join(tr("；", "; "))
         }
         Content::Balance(b) => {
             let sym = match b.currency.as_str() { "CNY" => "¥", "USD" => "$", c => c };
-            format!("余额 {sym}{:.2}", b.amount)
+            format!("{} {sym}{:.2}", tr("余额", "Balance"), b.amount)
         }
-        Content::Empty => "空".into(),
+        Content::Empty => tr("空", "empty").into(),
     }
 }

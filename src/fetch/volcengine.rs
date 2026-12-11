@@ -179,7 +179,7 @@ fn envelope_error_auth(body: &Value) -> Option<(bool, String)> {
     let auth = ["auth", "signature", "accessdenied", "denied", "unauthorized", "forbidden", "credential", "token"]
         .iter()
         .any(|kw| code.contains(kw));
-    Some((auth, format!("火山接口错误（{code}）：{msg}")))
+    Some((auth, format!("{}{code}{}{msg}", tr("火山接口错误（", "Volcengine API error ("), tr("）：", "): "))))
 }
 
 async fn call_openapi(
@@ -231,7 +231,7 @@ pub async fn fetch(cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, Fe
     let afp = call_openapi(clients, "GetAFPUsage", cfg, ak, sk).await?;
     if let Some((auth, msg)) = envelope_error_auth(&afp) {
         return Err(if auth {
-            FetchError::auth(format!("{msg}。请检查 AccessKey ID / Secret 是否正确、是否有方舟用量查询（OpenAPI）权限"))
+            FetchError::auth(format!("{msg}{}", tr("。请检查 AccessKey ID / Secret 是否正确、是否有方舟用量查询（OpenAPI）权限", ". Check that the AccessKey ID / Secret are correct and have the Ark usage-query (OpenAPI) permission")))
         } else {
             FetchError::other(msg)
         });
@@ -255,7 +255,7 @@ pub async fn fetch(cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, Fe
     let plan = call_openapi(clients, "GetCodingPlanUsage", cfg, ak, sk).await?;
     if let Some((auth, msg)) = envelope_error_auth(&plan) {
         return Err(if auth {
-            FetchError::auth(format!("{msg}。请检查 AccessKey ID / Secret 是否正确、是否有方舟用量查询（OpenAPI）权限"))
+            FetchError::auth(format!("{msg}{}", tr("。请检查 AccessKey ID / Secret 是否正确、是否有方舟用量查询（OpenAPI）权限", ". Check that the AccessKey ID / Secret are correct and have the Ark usage-query (OpenAPI) permission")))
         } else {
             FetchError::other(msg)
         });

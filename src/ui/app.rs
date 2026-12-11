@@ -9,6 +9,9 @@
 //!
 //! 界面全部按「点」布局，egui 按屏幕缩放比换算成像素；另外可以在 config.toml 里用
 //! `[display] zoom` 整体放大缩小，高分屏上觉得小可以调大。
+//!
+//! 这里的帧逻辑不依赖窗口后端：macOS 由 eframe 驱动，Windows 由平台层自己的消息循环驱动
+//! （见 `platform::windows`），两边跑的是同一个 [`App::ui`]。
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -17,7 +20,7 @@ use chrono::Timelike;
 
 use egui::{Context, Id, Pos2, Rect, Response, Sense, Vec2, ViewportCommand};
 
-use crate::config::{config_path, Config};
+use crate::config::{config_path, Config, FileStamp};
 use crate::fetch::Bus;
 use crate::model::{now as unix_now, ProviderSnapshot};
 use crate::store::Position;
@@ -27,6 +30,15 @@ use crate::ui::{cell, detail, fonts, theme};
 const RADIUS: f32 = 22.0;
 /// 右键菜单大概占多大（据此把窗口往右下 / 左上撑开）。
 const MENU_MARGIN: Vec2 = Vec2::new(190.0, 150.0);
+
+/// 柔和阴影的模糊标准差和向下偏移（点）。平台层按这个模糊界面的不透明度轮廓。
+pub const SHADOW_SIGMA: f32 = 7.0;
+pub const SHADOW_DROP: f32 = 4.0;
+/// 阴影向四周伸多远（点）：约 2σ，再远就淡得看不见了。
+const SHADOW_REACH: f32 = 2.0 * SHADOW_SIGMA;
+
+/// 配置文件最近一次读入的状态：空串 = 正常，否则是给用户看的错误说明。
+pub type ConfigError = Arc<Mutex<String>>;
 
 /// 面板四周的透明边距（点）。窗口 = 面板 + 边距。
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -40,14 +52,17 @@ struct Margin {
 impl Margin {
     const ZERO: Self = Self { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 };
 
-    /// 把 `rect`（面板坐标，原点 = 面板左上角）完整装下还差多少边距，四周再留 `pad`。
-    /// 右 / 下只算"超出面板"的部分，避免把面板自身尺寸重复计入。
-    fn around(rect: Rect, panel: Vec2, pad: f32) -> Self {
+    /// 面板的阴影需要的边距：四周 [`SHADOW_REACH`]，下方再多一个 [`SHADOW_DROP`]。
+    const SHADOW: Self = Self { left: SHADOW_REACH, top: SHADOW_REACH, right: SHADOW_REACH, bottom: SHADOW_REACH + SHADOW_DROP };
+
+    /// 把 `rect`（面板坐标，原点 = 面板左上角）完整装下还差多少边距，四周再留 `pad`、
+    /// 下方再留 `drop`（阴影往下偏）。右 / 下只算"超出面板"的部分，避免把面板自身尺寸重复计入。
+    fn around(rect: Rect, panel: Vec2, pad: f32, drop: f32) -> Self {
         Self {
             left: (pad - rect.left()).max(0.0).ceil(),
             top: (pad - rect.top()).max(0.0).ceil(),
             right: (rect.right() + pad - panel.x).max(0.0).ceil(),
-            bottom: (rect.bottom() + pad - panel.y).max(0.0).ceil(),
+            bottom: (rect.bottom() + pad + drop - panel.y).max(0.0).ceil(),
         }
     }
 
@@ -85,11 +100,13 @@ fn menu_margin(origin: Pos2, panel_size: Vec2, screen: Option<Vec2>) -> Margin {
 pub struct App {
     pub cfg: Arc<Mutex<Config>>,
     pub bus: Arc<Bus>,
-    pub config_error: String,
+    pub config_error: ConfigError,
     /// 强制展开某一格的明细（预览 / 截图用）。
     pub forced_hover: Option<String>,
     /// 强制缩放比（预览用；None = 跟随系统）。
     pub forced_ppp: Option<f32>,
+    /// 阴影由平台层模糊界面的不透明度轮廓画出来（窗口要多留一圈边距）。
+    pub soft_shadow: bool,
     /// 面板左上角在屏幕上的位置（点）。position.json 里记的就是它。
     panel_origin: Option<Pos2>,
     /// 当前（这一帧）用的边距。
@@ -107,16 +124,19 @@ pub struct App {
     last_mode: Option<theme::Mode>,
     /// 明细卡正在显示的那一格（面板坐标）和它的快照；淡出结束后清掉。
     card: Option<(Rect, ProviderSnapshot)>,
+    /// 上次读配置文件时它的“版本”（修改时间 + 大小）。
+    config_stamp: FileStamp,
 }
 
 impl App {
-    pub fn new(cfg: Arc<Mutex<Config>>, bus: Arc<Bus>, config_error: String) -> Self {
+    pub fn new(cfg: Arc<Mutex<Config>>, bus: Arc<Bus>, config_error: ConfigError) -> Self {
         Self {
             cfg,
             bus,
             config_error,
             forced_hover: None,
             forced_ppp: None,
+            soft_shadow: false,
             panel_origin: Position::load().map(|p| Pos2::new(p.x, p.y)),
             margin: Margin::ZERO,
             last_window: None,
@@ -129,19 +149,49 @@ impl App {
             menu_open: false,
             last_mode: None,
             card: None,
+            config_stamp: FileStamp::of(&config_path()),
         }
     }
-}
 
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    /// 阴影交给平台层画（模糊界面的不透明度轮廓）：窗口四周从此常驻一圈阴影边距。
+    pub fn soft_shadow(mut self) -> Self {
+        self.soft_shadow = true;
+        self.margin = Margin::SHADOW;
+        self
+    }
+
+    /// 面板左上角现在在屏幕的哪里（点）。
+    pub fn panel_origin(&self) -> Option<Pos2> {
+        self.panel_origin
+    }
+
+    /// 面板左上角在 `panel_origin` 时，窗口左上角应该在的屏幕位置（点）。
+    pub fn window_origin(&self, panel_origin: Pos2) -> Pos2 {
+        panel_origin - if self.soft_shadow { Margin::SHADOW } else { Margin::ZERO }.offset()
+    }
+
+    /// 画一帧。`ui` 铺满整个窗口；窗口的移动 / 缩放通过 [`ViewportCommand`] 提给平台层。
+    pub fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+
+        // 配置文件改了就重新读（编辑器保存后一两秒内生效）。读不懂时保留旧配置，把错误画出来。
+        if let Some((stamp, result)) = Config::reload_if_changed(self.config_stamp) {
+            self.config_stamp = stamp;
+            match result {
+                Ok(config) => {
+                    *self.cfg.lock().unwrap() = config;
+                    *self.config_error.lock().unwrap() = String::new();
+                }
+                Err(e) => *self.config_error.lock().unwrap() = e,
+            }
+        }
         let config = self.cfg.lock().unwrap().clone();
+        let config_error = self.config_error.lock().unwrap().clone();
 
         if !self.configured {
             self.configured = true;
             // 窗口的平台属性（贴在桌面层、点它不抢焦点、没有 Dock 图标）只需要设置一次
-            crate::platform::apply_desktop_window_attributes();
+            crate::platform::on_window_ready();
         }
         self.apply_zoom(&ctx, config.display.zoom_factor());
 
@@ -156,7 +206,7 @@ impl eframe::App for App {
         theme::set_mode(mode);
         if self.last_mode != Some(mode) {
             self.last_mode = Some(mode);
-            configure_style(&ctx);
+            configure_style(&ctx, self.soft_shadow);
         }
 
         let now = unix_now();
@@ -209,8 +259,10 @@ impl eframe::App for App {
         }
         let card_hovered = hit.is_some();
 
-        // 需要多大的透明边距：悬停卡 + 右键菜单
-        let mut want = self.card.as_ref().map_or(Margin::ZERO, |(rect, _)| Margin::around(*rect, panel_size, 8.0));
+        // 需要多大的透明边距：阴影 + 悬停卡 + 右键菜单
+        let base = if self.soft_shadow { Margin::SHADOW } else { Margin::ZERO };
+        let (pad, drop) = if self.soft_shadow { (SHADOW_REACH, SHADOW_DROP) } else { (8.0, 0.0) };
+        let mut want = self.card.as_ref().map_or(base, |(rect, _)| base.max(Margin::around(*rect, panel_size, pad, drop)));
         let menu_pressed = ctx.input(|i| i.pointer.secondary_down());
         if menu_pressed || self.menu_open {
             want = want.max(menu_margin(origin, panel_size, screen));
@@ -279,8 +331,8 @@ impl eframe::App for App {
         }
 
         // 提示文字（配置有误 / 一家都没启用时画在面板里）
-        if !self.config_error.is_empty() || ids.is_empty() {
-            let text = match self.config_error.lines().next().filter(|s| !s.is_empty()) {
+        if !config_error.is_empty() || ids.is_empty() {
+            let text = match config_error.lines().next().filter(|s| !s.is_empty()) {
                 Some(first) => format!("{first}\n{}", tr("右键 → 编辑配置", "right-click → Edit config")),
                 None => tr("还没有启用任何供应商\n右键 → 编辑配置，填好 Key 就会显示", "No providers enabled yet\nright-click → Edit config and add keys").to_string(),
             };
@@ -293,12 +345,6 @@ impl eframe::App for App {
         ctx.request_repaint_after(Duration::from_millis(1000));
     }
 
-    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        [0.0, 0.0, 0.0, 0.0] // 完全透明
-    }
-}
-
-impl App {
     /// 预览用：直接指定面板放在屏幕的哪里。
     pub fn set_panel_origin(&mut self, pos: Pos2) {
         self.panel_origin = Some(pos);
@@ -355,12 +401,26 @@ impl App {
     }
 }
 
+/// macOS 走 eframe：帧逻辑与 Windows 共用 [`App::ui`]，这里只做委托。
+#[cfg(target_os = "macos")]
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        App::ui(self, ui);
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 0.0] // 完全透明
+    }
+}
+
 /// 创建 NativeOptions：透明、无边框，初始大小 = 面板，位置记忆。
+#[cfg(target_os = "macos")]
 pub fn native_options(panel_size: Vec2) -> eframe::NativeOptions {
     native_options_at(panel_size, Position::load().map(|p| Pos2::new(p.x, p.y)))
 }
 
 /// 同 [`native_options`]，但可以指定初始位置（预览用）。
+#[cfg(target_os = "macos")]
 pub fn native_options_at(panel_size: Vec2, position: Option<Pos2>) -> eframe::NativeOptions {
     let mut viewport = egui::ViewportBuilder::default()
         .with_transparent(true)
@@ -373,12 +433,54 @@ pub fn native_options_at(panel_size: Vec2, position: Option<Pos2>) -> eframe::Na
     eframe::NativeOptions { viewport, ..Default::default() }
 }
 
-pub fn install_fonts(cc: &eframe::CreationContext<'_>) {
-    fonts::install(&cc.egui_ctx);
+/// 预览 / 截图用的开关（`--demo`）。
+#[derive(Default)]
+pub struct Preview {
+    /// 强制展开某一格的明细（供应商 id）。
+    pub hover: Option<String>,
+    /// 强制缩放比（None = 跟随系统）。
+    pub ppp: Option<f32>,
+    /// 强制面板放在屏幕的哪里（点）。
+    pub position: Option<Pos2>,
+}
+
+impl Preview {
+    /// 从环境变量读：`AQD_HOVER=<供应商>`、`AQD_PPP=2`、`AQD_POS=x,y`。
+    pub fn from_env() -> Self {
+        let hover = std::env::var("AQD_HOVER").ok().filter(|s| !s.is_empty());
+        let ppp = std::env::var("AQD_PPP").ok().and_then(|s| s.trim().parse::<f32>().ok()).filter(|v| *v > 0.0);
+        let position = std::env::var("AQD_POS").ok().and_then(|s| {
+            let (x, y) = s.split_once(',')?;
+            Some(Pos2::new(x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?))
+        });
+        Self { hover, ppp, position }
+    }
+}
+
+/// 装字体：内置的 Inter，加上系统字体（中文等由系统补上）。
+pub fn install_fonts(ctx: &Context) {
+    fonts::install(ctx);
+    system_fonts::install(ctx);
+}
+
+/// 系统字体回退。eframe 自己会装；Windows 不走 eframe，由平台层调用。
+#[cfg(target_os = "macos")]
+mod system_fonts {
+    pub fn install(_ctx: &egui::Context) {}
+}
+
+#[cfg(not(target_os = "macos"))]
+mod system_fonts {
+    use std::sync::Arc;
+
+    pub fn install(ctx: &egui::Context) {
+        ctx.add_font_provider(Arc::new(egui_system_font_provider::SystemFontProvider::new()));
+    }
 }
 
 /// 右键菜单的样式：深色、圆角、细描边，字体跟界面一致。
-fn configure_style(ctx: &Context) {
+/// 菜单的阴影：平台层会模糊界面轮廓时交给它（柔和、贴着圆角），否则 egui 自己垫一块。
+fn configure_style(ctx: &Context, soft_shadow: bool) {
     ctx.set_theme(egui::ThemePreference::Dark);
     ctx.global_style_mut(|style| {
         style.text_styles.insert(egui::TextStyle::Body, fonts::regular(12.0));
@@ -387,11 +489,10 @@ fn configure_style(ctx: &Context) {
         style.visuals.window_stroke = egui::Stroke::new(0.75, theme::ink(0.10));
         style.visuals.window_corner_radius = egui::epaint::CornerRadius::same(10);
         style.visuals.menu_corner_radius = egui::epaint::CornerRadius::same(10);
-        style.visuals.window_shadow = egui::epaint::Shadow {
-            offset: [0, 10],
-            blur: 18,
-            spread: 0,
-            color: egui::Color32::from_black_alpha(120),
+        style.visuals.window_shadow = if soft_shadow {
+            egui::epaint::Shadow::NONE
+        } else {
+            egui::epaint::Shadow { offset: [0, 10], blur: 18, spread: 0, color: egui::Color32::from_black_alpha(120) }
         };
         style.spacing.button_padding = egui::vec2(10.0, 5.0);
         style.spacing.item_spacing = egui::vec2(6.0, 2.0);
