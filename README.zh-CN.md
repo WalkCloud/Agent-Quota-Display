@@ -11,8 +11,8 @@
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey)](#平台支持)
 [![GitHub stars](https://img.shields.io/github/stars/WalkCloud/Agent-Quota-Display?style=social)](https://github.com/WalkCloud/Agent-Quota-Display/stargazers)
 
-一个纯 Rust 的桌面小组件：每家供应商一个**双弧圆环**，上弧是 5 小时额度、下弧是每周额度，
-两弧之间留出间隙；圆环下方直接写明**剩余百分比和几点刷新**。贴在桌面层、不挡操作、不抢焦点。
+一个纯 Rust 的桌面小组件，盯住你的 AI Coding Plan 与钱包：套餐类供应商画**双弧圆环**（上弧 5 小时、下弧每周，
+两弧之间留出间隙），按量付费钱包显示余额。圆环下方直接写明**剩余百分比和几点刷新**。贴在桌面层、不挡操作、不抢焦点。
 悬停看完整明细，右键刷新 / 配置 / 退出。
 **单二进制 · 全本地 · 无服务器 · 不收集任何数据。**
 
@@ -24,28 +24,15 @@
 
 ## 预览
 
-<p align="center"><img src="docs/screenshot.png" alt="Agent-Quota-Display 桌面预览" width="760"></p>
+<p align="center"><img src="docs/screenshot.png" alt="Agent-Quota-Display 桌面预览（中文界面，白天主题）" width="820"></p>
 <p align="center"><img src="docs/screenshot-hover.png" alt="悬停展开明细卡" width="520"></p>
 
-```text
-╭───────────────────────────────────────────────────────────────╮
-│    ╭─╮        ╭─╮        ╭─╮        ╭─╮        ╭─╮        ╭─╮    │
-│   │38%│      │100%│     │100%│     │71%│      │65%│      │¥120│   │
-│    ╰─╯        ╰─╯        ╰─╯        ╰─╯        ╰─╯        ╰─╯    │
-│   Claude     Codex      Gemini      GLM       Kimi     DeepSeek │
-│  ●5h 38%    ●5h 100%   ●5h 100%   ●5h 71%    ●5h 65%    ●余额¥120│
-│   明天00:32  明天02:18   23:20      22:39      22:10     更新21:14│
-│  ●周 18%    ●周 0%     ●周 0%     ●周 0%     ●周 40%             │
-│   周一01:20  明天07:40   明天23:20  周日09:04  周日03:20           │
-╰───────────────────────────────────────────────────────────────╯
-   上弧 = 5 小时   下弧 = 每周   两弧留间隙   剩余 ≤ 20% 变红   下方 = 几点刷新
-```
-
-> 示意图。每家一个圆环，只展示你启用并配置好的供应商；鼠标悬停展开明细卡（额外窗口、档位 / 套餐、失败原因、最近更新时间）。
+> 示例数据（`--demo`，不发任何网络请求）。套餐类画双弧圆环（上弧 5 小时、下弧每周），钱包类显示余额，预算 / 积分包显示各自窗口；任一弧段剩余 ≤ 20% 变红。悬停展开明细卡（额外窗口、档位 / 套餐、失败原因、最近更新时间）。白天 / 黑夜随时间切换。
 
 ## 功能特性
 
 - **双弧圆环** — 一个圆同时表达两个计费窗口：上弧 5 小时、下弧每周，各自按剩余比例填充，两弧之间留出间隙；环心是**最长周期（月 → 周 → 5h）的剩余**大数字，带小字标注，比一眼即逝的 5h 更有参考价值。
+- **钱包与预算也纳入** — 按量付费余额（硅基流动、OpenRouter、阶跃、Novita、DeepSeek、小米 MiMo）与预算 / 积分包（Mistral、MiMo Token Plan）和套餐圆环并排显示。
 - **几点刷新** — 圆环下方两行写明剩余百分比与刷新时间：今天只显示钟点（`22:39`），跨天显示 `明天02:18` / `周日09:04` / `12/13 08:38`；悬停卡里还有完整日期与倒计时。
 - **桌面层贴合** — 窗口压在普通应用之下、桌面图标之上，透明圆角面板 + 原生阴影；点它 / 拖它**不会抢走**你正在用的窗口的键盘焦点；按住即可拖动位置。
 - **各种屏幕都清晰** — 全部按「点」布局、随系统缩放自动放大；圆弧自带抗锯齿边缘，1080p / Retina / 4K 都平滑。觉得小可在配置里用 `zoom` 整体放大。
@@ -73,9 +60,15 @@
 | MiniMax Coding Plan | 5h / 周 | API Key | 国内 / 国际站 |
 | 火山方舟 Coding / Agent Plan | 5h / 周 / 月 | 控制台 AccessKey ID + Secret | **不是**推理 API Key |
 | 阿里云百炼 Token Plan | 5h / 周 / 月 | 控制台 AccessKey ID + Secret | 个人版；**不是**推理 Key；RAM 子账号需额外授权 |
+| 硅基流动 SiliconFlow | 余额 | API Key | 国内 / 国际站 |
+| OpenRouter | 余额（credits − usage） | API Key | |
+| 阶跃 StepFun | 余额 | API Key | 国内 / 国际站 |
+| Novita AI | 余额 | API Key | |
+| 小米 MiMo | 余额 / Token Plan 积分 | API Key | `sk-` 查余额，`tp-` 查积分包（自动识别） |
+| Mistral | Vibe / API 预算 | API Key | 含重置时间 |
 | DeepSeek | 余额 | API Key | 按量计费钱包 |
 
-「用哪家就显示哪家」：只有启用且填好凭证的供应商才会出现在小组件里。
+套餐类画双弧圆环，按量付费钱包显示余额数字，预算 / 积分包（Mistral、`tp-` 的 MiMo）显示各自窗口。「用哪家就显示哪家」：只有启用且填好凭证的供应商才会出现在小组件里。
 
 > ⚠️ 各家额度接口均为非官方、无公开文档。官方调整后对应圆环会显示「—」，悬停可见失败原因；等本项目更新即可，程序不会崩溃。
 
@@ -142,7 +135,7 @@ enabled = true
 [gemini]
 enabled = true
 
-# ── 国内套餐（填 Key 才显示）──
+# ── 套餐与钱包（填 Key 才显示）──
 [zhipu]
 enabled = true
 api_key = "xxxxxxxx.yyyyyyyy"   # open.bigmodel.cn → 账户 → API Keys
@@ -172,6 +165,32 @@ access_key_id = ""              # 阿里云控制台 → AccessKey（不是推�
 secret_access_key = ""
 region = "cn-beijing"           # cn-beijing 国内；ap-southeast-1 新加坡
 
+[siliconflow]
+enabled = false
+api_key = ""
+site = "cn"                     # cn = api.siliconflow.cn；en = api.siliconflow.com
+
+[openrouter]
+enabled = false
+api_key = ""                    # 余额 = total_credits − total_usage
+
+[stepfun]
+enabled = false
+api_key = ""
+site = "cn"                     # cn = api.stepfun.com；en = api.stepfun.ai
+
+[novita]
+enabled = false
+api_key = ""
+
+[mimo]
+enabled = false
+api_key = ""                    # sk- 查余额；tp- 查 Token Plan 积分包（自动识别）
+
+[mistral]
+enabled = false
+api_key = ""                    # Vibe / API 预算套餐
+
 [deepseek]
 enabled = false
 api_key = ""
@@ -192,14 +211,14 @@ api_key = ""
 | --- | --- |
 | Claude / Codex | 2 分钟 |
 | Gemini（本地） | 1 分钟 |
-| 国内套餐 | 5 分钟 |
+| 套餐 / 钱包类 | 5 分钟 |
 
 网络超时 / 连接被重置这类临时故障：当场重试最多 3 次，仍失败 45 秒后再查；只有 401 / 403 / 429 才退避 10 分钟。成功即恢复正常间隔。各家并发查询，慢的一家不挡别人。**任一窗口剩余 ≤ 20% 时，该家加密到 30 秒一查**，额度耗尽后小组件尽快反映，而不是等满常规间隔还显示旧值。
 
 ## 数据来源与隐私
 
 - **无服务器、零遥测**：不收集任何数据；所有请求从你的设备发往各家官方接口。
-- **国内套餐 Key** 只存在你本机的 `config.toml`；程序只读自己的配置文件，不会去读其他应用里保存的 Key。
+- **各家 API Key** 只存在你本机的 `config.toml`；程序只读自己的配置文件，不会去读其他应用里保存的 Key。
 - **Claude / Codex 令牌** 只在内存里用一次，不写盘、不打印、不刷新（刷新会让 CLI 自己的令牌失效）。
 - **Gemini** 只连接 `127.0.0.1` 上 Antigravity 的本地服务，不对外发请求。
 
@@ -226,7 +245,7 @@ api_key = ""
 </details>
 
 <details>
-<summary><b>国内套餐填了 Key 却不显示？</b></summary>
+<summary><b>填了 Key 却不显示？</b></summary>
 
 对应 section 要 `enabled = true` 且 Key 非空。火山方舟、百炼需同时填 `access_key_id` 和 `secret_access_key`（控制台 AK/SK，**不是**推理 Key）。
 </details>
@@ -257,6 +276,7 @@ Windows 支持已按目标编写但尚未在真机充分验证。欢迎提 Issue
 cargo build            # 调试构建
 cargo test             # 单元测试（解析 / 签名 / 配置等纯函数）
 cargo run -- --once    # 查一次所有启用供应商并打印（密钥不回显）
+cargo run -- --demo    # 用示例数据预览界面，不发网络请求（AQD_LANG / AQD_THEME / AQD_HOVER …）
 cargo build --release  # 发布构建
 ```
 
@@ -267,7 +287,7 @@ cargo build --release  # 发布构建
 
 ```text
 src/
-├── main.rs        # 入口与命令行
+├── main.rs        # 入口、命令行与 --demo 示例数据
 ├── config.rs      # config.toml 加载 / 模板 / 热加载
 ├── i18n.rs        # 系统语言探测（中 / 英）
 ├── model.rs       # 供应商与窗口数据模型

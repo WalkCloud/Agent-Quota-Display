@@ -169,21 +169,20 @@ fn demo_snapshots() -> BTreeMap<String, model::ProviderSnapshot> {
     let weekly = |used: f64, reset: i64| WindowQuota::new(KEY_WEEKLY, "周", used, at(reset));
 
     let mut map = BTreeMap::new();
-    map.insert(
-        model::CLAUDE.to_string(),
-        windows(model::CLAUDE, Some("max"), vec![five(62.0, 192), weekly(82.0, 2 * 1440 + 240)]),
-    );
+    let mut claude = ProviderSnapshot::new(model::CLAUDE);
+    claude.fail(crate::i18n::tr("未检测到 Claude Code CLI 登录", "No Claude Code CLI login found").to_string());
+    map.insert(model::CLAUDE.to_string(), claude);
     map.insert(
         model::CODEX.to_string(),
-        windows(model::CODEX, Some("plus"), vec![five(0.0, 298), weekly(0.0, 706)]),
+        windows(model::CODEX, Some("plus"), vec![WindowQuota::new(KEY_FIVE_HOUR, "5h", 0.0, None), weekly(30.0, 706)]),
     );
     map.insert(
         model::GEMINI.to_string(),
-        windows(model::GEMINI, None, vec![five(0.0, 120), weekly(100.0, 1560)]),
+        windows(model::GEMINI, None, vec![weekly(40.0, 1560)]),
     );
     map.insert(
         model::ZHIPU.to_string(),
-        windows(model::ZHIPU, Some("max"), vec![five(22.0, 135), weekly(98.0, 4 * 1440 + 180)]),
+        windows(model::ZHIPU, Some("max"), vec![five(85.0, 135), weekly(90.0, 4 * 1440 + 180)]),
     );
     let mut kimi = windows(
         model::KIMI,
@@ -202,7 +201,7 @@ fn demo_snapshots() -> BTreeMap<String, model::ProviderSnapshot> {
     map.insert(model::MINIMAX.to_string(), minimax);
     map.insert(
         model::VOLCENGINE.to_string(),
-        windows(model::VOLCENGINE, None, vec![five(100.0, 40), weekly(100.0, 2 * 1440)]),
+        windows(model::VOLCENGINE, None, vec![five(100.0, 40), weekly(100.0, 2 * 1440), WindowQuota::new(KEY_MONTHLY, "月", 50.0, at(20 * 1440))]),
     );
     map.insert(
         model::BAILIAN.to_string(),

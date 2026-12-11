@@ -11,10 +11,10 @@
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey)](#platform-support)
 [![GitHub stars](https://img.shields.io/github/stars/WalkCloud/Agent-Quota-Display?style=social)](https://github.com/WalkCloud/Agent-Quota-Display/stargazers)
 
-A pure-Rust desktop widget: one **double-arc ring** per provider — the upper arc is the 5-hour quota,
-the lower arc the weekly quota, with a gap between them. Remaining percentage and reset time are printed
-right below each ring. It sits on the desktop layer, never steals focus, never gets in your way.
-Hover for full details; right-click to refresh / configure / quit.
+A pure-Rust desktop widget for your AI coding plans and wallets: coding-plan providers get a **double-arc ring**
+(upper arc = 5-hour quota, lower arc = weekly, with a gap between them), while pay-as-you-go wallets show a balance.
+Remaining percentage and reset time are printed right below each ring. It sits on the desktop layer, never steals
+focus, never gets in your way. Hover for full details; right-click to refresh / configure / quit.
 **Single binary · fully local · no server · zero data collection.**
 
 [Features](#features) · [Providers](#supported-providers) · [Quick Start](#quick-start) · [Configuration](#configuration) · [FAQ](#faq) · [License](#license)
@@ -25,28 +25,16 @@ Hover for full details; right-click to refresh / configure / quit.
 
 ## Preview
 
-<p align="center"><img src="docs/screenshot.png" alt="Agent-Quota-Display on the desktop" width="760"></p>
-<p align="center"><img src="docs/screenshot-hover.png" alt="Hover detail card" width="520"></p>
+<p align="center"><img src="docs/screenshot-en.png" alt="Agent-Quota-Display — all providers, English UI, light theme" width="820"></p>
+<p align="center"><img src="docs/screenshot-hover-en.png" alt="Hover detail card" width="520"></p>
+<p align="center"><img src="docs/screenshot-en-dark.png" alt="Dark theme" width="820"></p>
 
-```text
-╭───────────────────────────────────────────────────────────────╮
-│    ╭─╮        ╭─╮        ╭─╮        ╭─╮        ╭─╮        ╭─╮    │
-│   │38%│      │100%│     │100%│     │71%│      │65%│      │¥120│   │
-│    ╰─╯        ╰─╯        ╰─╯        ╰─╯        ╰─╯        ╰─╯    │
-│   Claude     Codex      Gemini      GLM       Kimi     DeepSeek │
-│  ●5h 38%    ●5h 100%   ●5h 100%   ●5h 71%    ●5h 65%   ●bal ¥120│
-│  tmrw 00:32 tmrw 02:18  23:20      22:39      22:10     upd 21:14│
-│  ●wk 18%    ●wk 0%     ●wk 0%     ●wk 0%     ●wk 40%            │
-│  Mon 01:20  tmrw 07:40 tmrw 23:20 Sun 09:04  Sun 03:20           │
-╰───────────────────────────────────────────────────────────────╯
-  upper arc = 5-hour   lower arc = weekly   gap between arcs   ≤ 20% left turns red   below = reset time
-```
-
-> Illustrative. One ring per provider; only providers you enabled and configured are shown. Hover to expand a detail card (extra windows, plan tier, failure reason, last update).
+> Sample data (`--demo`, no network requests). Coding plans show the double-arc ring (upper = 5-hour, lower = weekly); wallets show a balance; budget / credit packs show their own windows. Any arc with ≤ 20% remaining turns red. Hover for the detail card (extra windows, plan tier, failure reason, last update). Light / dark follows the clock.
 
 ## Features
 
 - **Double-arc rings** — one circle encodes two billing windows: upper arc = 5-hour, lower arc = weekly, each filled by its remaining share, with a gap between the arcs. The center shows a big number for the **longest period (month → week → 5h)** remaining, with a small label — more useful at a glance than the fleeting 5-hour window.
+- **Wallets & budgets too** — pay-as-you-go balances (SiliconFlow, OpenRouter, StepFun, Novita, DeepSeek, MiMo) and budget / credit packs (Mistral, MiMo Token Plan) render right alongside the coding-plan rings.
 - **Reset times, not just countdowns** — two lines under each ring show the remaining % and when it resets: same-day shows just the clock (`22:39`); later resets add a day prefix (tomorrow / weekday / `12/13 08:38`). The hover card adds the full date and a live countdown.
 - **Desktop-layer fit** — the window sits below normal apps and above desktop icons: a transparent rounded panel with a native shadow. Clicking or dragging it **never steals keyboard focus** from the window you're using; hold and drag to reposition.
 - **Crisp on every screen** — laid out in points and scaled with the system; arcs carry their own anti-aliased edges, smooth on 1080p / Retina / 4K. Too small? Scale the whole widget with `zoom` in the config.
@@ -82,7 +70,7 @@ Hover for full details; right-click to refresh / configure / quit.
 | Mistral | Vibe / API budget | API Key | Includes reset time |
 | DeepSeek | Balance | API Key | Pay-as-you-go wallet |
 
-"Show only what you use": only providers that are enabled **and** have credentials filled in appear in the widget.
+Coding-plan providers render the double-arc ring; pay-as-you-go wallets show a balance figure; budget / credit packs (Mistral, MiMo `tp-`) show their own windows. "Show only what you use": only providers that are enabled **and** have credentials filled in appear in the widget.
 
 > ⚠️ All quota endpoints are unofficial and undocumented. When a provider changes its API, the affected ring shows "—" with the failure reason on hover; wait for an update — the app won't crash.
 
@@ -149,7 +137,7 @@ enabled = true
 [gemini]
 enabled = true
 
-# ── Coding plans (shown only when a key is filled in) ──
+# ── Coding plans & wallets (shown only when a key is filled in) ──
 [zhipu]
 enabled = true
 api_key = "xxxxxxxx.yyyyyyyy"   # open.bigmodel.cn → Account → API Keys
@@ -179,6 +167,32 @@ access_key_id = ""              # Alibaba Cloud console → AccessKey (NOT the i
 secret_access_key = ""
 region = "cn-beijing"           # cn-beijing = China; ap-southeast-1 = Singapore
 
+[siliconflow]
+enabled = false
+api_key = ""
+site = "cn"                     # cn = api.siliconflow.cn; en = api.siliconflow.com
+
+[openrouter]
+enabled = false
+api_key = ""                    # balance = total_credits − total_usage
+
+[stepfun]
+enabled = false
+api_key = ""
+site = "cn"                     # cn = api.stepfun.com; en = api.stepfun.ai
+
+[novita]
+enabled = false
+api_key = ""
+
+[mimo]
+enabled = false
+api_key = ""                    # sk- reads balance; tp- reads the Token Plan credit pack
+
+[mistral]
+enabled = false
+api_key = ""                    # Vibe / API budget plans
+
 [deepseek]
 enabled = false
 api_key = ""
@@ -199,14 +213,14 @@ api_key = ""
 | --- | --- |
 | Claude / Codex | 2 min |
 | Gemini (local) | 1 min |
-| Coding plans | 5 min |
+| Coding plans & wallets | 5 min |
 
 Transient failures (timeouts, connection resets) retry up to 3 times on the spot, then again after 45 s; only 401 / 403 / 429 trigger a 10-minute backoff. Success restores the normal interval. Providers are queried concurrently — a slow one never blocks the others. **When any window drops to ≤ 20% remaining, that provider is polled every 30 s**, so running out is reflected promptly instead of waiting out the normal interval.
 
 ## Privacy
 
 - **No server, zero telemetry**: nothing is collected; every request goes from your device straight to the provider's official endpoint.
-- **Coding-plan keys** live only in your local `config.toml`; the app reads only its own config file and never reads keys stored by other applications.
+- **API keys** live only in your local `config.toml`; the app reads only its own config file and never reads keys stored by other applications.
 - **Claude / Codex tokens** are used once in memory — never written to disk, never printed, never refreshed (refreshing would invalidate the CLI's own token).
 - **Gemini** talks only to Antigravity's local service on `127.0.0.1`; no external requests.
 
@@ -266,6 +280,7 @@ Windows support is written but not yet fully verified on real hardware. Please o
 cargo build            # debug build
 cargo test             # unit tests (parsing / signing / config pure functions)
 cargo run -- --once    # query all enabled providers once and print (keys never echoed)
+cargo run -- --demo    # preview the UI with sample data, no network (AQD_LANG / AQD_THEME / AQD_HOVER …)
 cargo build --release  # release build
 ```
 
@@ -276,7 +291,7 @@ Stack: Rust (edition 2024) · egui / eframe UI · reqwest + tokio queries · ser
 
 ```text
 src/
-├── main.rs        # entry point & CLI
+├── main.rs        # entry point, CLI & --demo sample data
 ├── config.rs      # config.toml loading / template / hot reload
 ├── i18n.rs        # system-language detection (zh / en)
 ├── model.rs       # provider & window data model

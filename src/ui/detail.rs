@@ -58,7 +58,12 @@ fn build(pen: &Pen, s: &ProviderSnapshot, now: i64) -> Vec<Item> {
                 push(tr("每周额度", "Weekly limit").to_string(), w);
             }
             for w in s.extra_windows() {
-                push(window_label(&w.label), w);
+                let title = match w.key.as_str() {
+                    crate::model::KEY_MONTHLY => tr("每月额度", "Monthly limit").to_string(),
+                    "credits" => tr("积分包", "Credit pack").to_string(),
+                    _ => window_label(&w.label),
+                };
+                push(title, w);
             }
         }
         Content::Windows { .. } => items.push(Item::Empty),
