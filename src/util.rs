@@ -40,9 +40,41 @@ pub fn parse_iso_to_epoch(s: &str) -> Option<i64> {
     })
 }
 
-/// 毫秒时间戳 → RFC 3339 字符串（智谱 nextResetTime）。
-pub fn millis_to_iso(ms: i64) -> Option<String> {
-    chrono::DateTime::from_timestamp_millis(ms).map(|dt| dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+use chrono::Datelike;
+
+/// 「几点刷新」的简短说法，用在圆环下面的窄列里：
+/// 今天 `22:38`；明天 `明天01:20`；一周内 `周六08:38`；更远 `12/13 08:38`。
+/// `full = true` 时今天也带日期（`今天22:38`），用在明细卡里。
+pub fn reset_clock(resets_at: Option<i64>, now: i64, full: bool) -> String {
+    let Some(t) = resets_at else { return "—".to_string() };
+    if t <= now {
+        return "已重置".to_string();
+    }
+    let (today, target) = match (local_date(now), local_date(t)) {
+        (Some(a), Some(b)) => (a, b),
+        _ => return "—".to_string(),
+    };
+    let clock = clock_hm(t);
+    match (target - today).num_days() {
+        0 if !full => clock,
+        0 => format!("今天{clock}"),
+        1 => format!("明天{clock}"),
+        d if d > 1 && d < 7 => format!("{}{clock}", WEEKDAYS[target.weekday().num_days_from_monday() as usize]),
+        _ => format!("{}/{} {clock}", target.month(), target.day()),
+    }
+}
+
+const WEEKDAYS: [&str; 7] = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+
+fn local_date(t: i64) -> Option<chrono::NaiveDate> {
+    Some(chrono::DateTime::from_timestamp(t, 0)?.with_timezone(&chrono::Local).date_naive())
+}
+
+/// 某个时刻的本地钟点 `HH:MM`。
+pub fn clock_hm(t: i64) -> String {
+    chrono::DateTime::from_timestamp(t, 0)
+        .map(|dt| dt.with_timezone(&chrono::Local).format("%H:%M").to_string())
+        .unwrap_or_else(|| "--:--".to_string())
 }
 
 /// 倒计时文案："3时12分后"、"2天4时后"；`short` 时去掉"后"。
@@ -105,6 +137,35 @@ mod tests {
         let v = parse_reset_time(&json!("2026-12-13 08:17:27")).unwrap();
         let dt = chrono::DateTime::from_timestamp(v, 0).unwrap();
         assert_eq!(dt.format("%Y-%m-%d %H:%M:%S").to_string(), "2026-12-13 08:17:27");
+    }
+
+    #[test]
+    fn reset_clock_text() {
+        use chrono::TimeZone;
+        // 固定在本地时区的某个正午，避免测试依赖机器时区
+        let noon = chrono::Local
+            .from_local_datetime(
+                &chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap().and_hms_opt(12, 0, 0).unwrap(),
+            )
+            .unwrap()
+            .timestamp();
+        assert_eq!(reset_clock(None, noon, false), "—");
+        assert_eq!(reset_clock(Some(noon - 1), noon, false), "已重置");
+        // 同一天只显示钟点
+        assert_eq!(reset_clock(Some(noon + 6 * 3600 + 38 * 60), noon, false), "18:38");
+        assert_eq!(reset_clock(Some(noon + 6 * 3600 + 38 * 60), noon, true), "今天18:38");
+        // 明天
+        assert_eq!(reset_clock(Some(noon + 24 * 3600), noon, false), "明天12:00");
+        // 2026-12-11 是周五；三天后是周一
+        let monday = chrono::Local
+            .from_local_datetime(&chrono::NaiveDate::from_ymd_opt(2026, 12, 14).unwrap().and_hms_opt(8, 38, 0).unwrap())
+            .unwrap()
+            .timestamp();
+        assert_eq!(reset_clock(Some(monday), noon, false), "周一08:38");
+        // 八天以外用日期
+        let far = noon + 8 * 86400;
+        let text = reset_clock(Some(far), noon, false);
+        assert!(text.contains('/'), "更远的日期应写成 M/D HH:MM：{text}");
     }
 
     #[test]

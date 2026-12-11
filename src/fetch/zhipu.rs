@@ -16,7 +16,7 @@ use crate::config::Config;
 use crate::model::{
     Balance, Content, FetchError, ProviderUpdate, WindowQuota, KEY_FIVE_HOUR, KEY_WEEKLY,
 };
-use crate::util::{json_f64, millis_to_iso};
+use crate::util::json_f64;
 
 fn quota_base(site: &str) -> &'static str {
     if site.eq_ignore_ascii_case("en") { "https://api.z.ai" } else { "https://open.bigmodel.cn" }
@@ -62,13 +62,15 @@ fn classify_window(item: &Value) -> Option<&'static str> {
     }
 }
 
-/// 把 data.limits[] 解析成 (5h 已用%, 周 已用%)。纯函数，测试用。
-pub fn parse_limits(data: &Value) -> Option<(Option<f64>, Option<f64>)> {
+/// 一个窗口的解析结果：(已用%, 重置时间 Unix 秒)。
+pub type ParsedWindow = (f64, Option<i64>);
+
+/// 把 data.limits[] 解析成 (5h, 周)。纯函数，测试用。
+pub fn parse_limits(data: &Value) -> Option<(Option<ParsedWindow>, Option<ParsedWindow>)> {
     let limits = data.get("limits")?.as_array()?;
-    // (nextResetTime 秒, percentage, reset ISO)
-    let mut five: Option<(Option<i64>, f64, Option<String>)> = None;
-    let mut weekly: Option<(Option<i64>, f64, Option<String>)> = None;
-    let mut unclassified: Vec<(Option<i64>, f64, Option<String>)> = Vec::new();
+    let mut five: Option<ParsedWindow> = None;
+    let mut weekly: Option<ParsedWindow> = None;
+    let mut unclassified: Vec<(Option<i64>, ParsedWindow)> = Vec::new();
 
     for item in limits {
         let limit_type = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
@@ -78,38 +80,26 @@ pub fn parse_limits(data: &Value) -> Option<(Option<f64>, Option<f64>)> {
             continue; // TIME_LIMIT（搜索等工具额度）不进圆环
         }
         let percentage = json_f64(&item["percentage"]).unwrap_or(0.0);
-        let reset_ms = item.get("nextResetTime").and_then(|v| v.as_i64());
-        let reset_iso = reset_ms.and_then(millis_to_iso);
-        let entry = (reset_ms.map(|ms| ms / 1000), percentage, reset_iso);
+        let reset = item.get("nextResetTime").and_then(crate::util::parse_reset_time);
+        let entry: ParsedWindow = (percentage, reset);
         match classify_window(item) {
             Some(KEY_FIVE_HOUR) if five.is_none() => five = Some(entry),
             Some(KEY_WEEKLY) if weekly.is_none() => weekly = Some(entry),
-            _ => unclassified.push(entry),
+            _ => unclassified.push((reset, entry)),
         }
     }
 
     // unit 缺失时的兜底：没有 nextResetTime 的条目优先归 5h（0% 状态下可能没有 reset），
     // 其余按 reset 升序填空位。不能按时间排序代替 unit——周期末尾周窗口可能比 5h 更早重置。
-    unclassified.sort_by_key(|(reset, _, _)| (*reset, reset.is_none()));
+    unclassified.sort_by_key(|(reset, _)| (*reset, reset.is_none()));
     let mut fallback = unclassified.into_iter();
-    let mut out = (None, None);
     for slot in [&mut five, &mut weekly] {
         if slot.is_none()
-            && let Some((_, percentage, _)) = fallback.next() {
-                *slot = Some((None, percentage, None));
+            && let Some((_, entry)) = fallback.next() {
+                *slot = Some(entry);
             }
     }
-    if let Some((_, pct, _)) = five {
-        out.0 = Some(pct);
-    }
-    if let Some((_, pct, _)) = weekly {
-        out.1 = Some(pct);
-    }
-    if out.0.is_none() && out.1.is_none() {
-        None
-    } else {
-        Some(out)
-    }
+    (five.is_some() || weekly.is_some()).then_some((five, weekly))
 }
 
 /// 余额接口解析：data.availableBalance（回退 data.balance）。
@@ -125,16 +115,20 @@ pub fn parse_balance(body: &Value, site: &str) -> Option<Balance> {
     })
 }
 
-fn to_update(five: Option<f64>, weekly: Option<f64>, plan: Option<String>) -> Option<ProviderUpdate> {
+fn to_update(
+    five: Option<ParsedWindow>,
+    weekly: Option<ParsedWindow>,
+    plan: Option<String>,
+) -> Option<ProviderUpdate> {
     if five.is_none() && weekly.is_none() {
         return None;
     }
     let mut windows = Vec::new();
-    if let Some(u) = five {
-        windows.push(WindowQuota::new(KEY_FIVE_HOUR, "5h", u, None));
+    if let Some((used, resets_at)) = five {
+        windows.push(WindowQuota::new(KEY_FIVE_HOUR, "5h", used, resets_at));
     }
-    if let Some(u) = weekly {
-        windows.push(WindowQuota::new(KEY_WEEKLY, "周", u, None));
+    if let Some((used, resets_at)) = weekly {
+        windows.push(WindowQuota::new(KEY_WEEKLY, "周", used, resets_at));
     }
     Some(ProviderUpdate { plan, content: Content::Windows { windows } })
 }
@@ -151,7 +145,7 @@ pub async fn fetch(cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, Fe
     let url = format!("{base}/api/monitor/usage/quota/limit");
     let body = match get_json(&clients.http, &url, &headers).await {
         Ok(b) => b,
-        Err(FetchError { msg, backoff: false }) if body_has_no_plan_hint(&msg) => {
+        Err(FetchError { msg, backoff: false, .. }) if body_has_no_plan_hint(&msg) => {
             // HTTP 层面的非 2xx 不会是"没有套餐"（那是 200）；走不到这里，保险起见留着
             return Err(FetchError::other(msg));
         }
@@ -208,8 +202,18 @@ mod tests {
         let body: Value = serde_json::from_str(REAL_BODY).unwrap();
         assert!(!body_has_no_plan(&body));
         let (five, weekly) = parse_limits(body.get("data").unwrap()).expect("应有额度");
-        assert!((five.unwrap() - 8.0).abs() < 1e-9, "5h 已用应为 8%");
-        assert!((weekly.unwrap() - 95.0).abs() < 1e-9, "周已用应为 95%");
+        let five = five.expect("应有 5h 窗口");
+        let weekly = weekly.expect("应有周窗口");
+        assert!((five.0 - 8.0).abs() < 1e-9, "5h 已用应为 8%");
+        assert!((weekly.0 - 95.0).abs() < 1e-9, "周已用应为 95%");
+        // nextResetTime 是毫秒时间戳，必须带出去（界面靠它显示"几点刷新"）
+        assert_eq!(five.1, Some(1_796_999_987), "5h 重置时间丢失");
+        assert_eq!(weekly.1, Some(1_797_123_899), "周重置时间丢失");
+
+        let update = to_update(Some(five), Some(weekly), Some("max".into())).unwrap();
+        let Content::Windows { windows } = update.content else { panic!("应是窗口") };
+        assert_eq!(windows[0].resets_at, Some(1_796_999_987));
+        assert_eq!(windows[1].resets_at, Some(1_797_123_899));
     }
 
     #[test]
@@ -226,12 +230,16 @@ mod tests {
     #[test]
     fn unit_missing_fallback_prefers_no_reset_as_five_hour() {
         let data = json!({"limits": [
-            {"type": "TOKENS_LIMIT", "percentage": 30, "nextResetTime": 1000},
+            {"type": "TOKENS_LIMIT", "percentage": 30, "nextResetTime": 1797123899984_i64},
             {"type": "TOKENS_LIMIT", "percentage": 70}
         ]});
         let (five, weekly) = parse_limits(&data).unwrap();
-        assert!((five.unwrap() - 70.0).abs() < 1e-9, "无 reset 的条目优先归 5h");
-        assert!((weekly.unwrap() - 30.0).abs() < 1e-9);
+        let five = five.unwrap();
+        assert!((five.0 - 70.0).abs() < 1e-9, "无 reset 的条目优先归 5h");
+        assert_eq!(five.1, None);
+        let weekly = weekly.unwrap();
+        assert!((weekly.0 - 30.0).abs() < 1e-9);
+        assert_eq!(weekly.1, Some(1_797_123_899), "兜底归类也要保住重置时间");
     }
 
     #[test]
@@ -241,8 +249,8 @@ mod tests {
             {"type": "CREDIT_LIMIT", "unit": 6, "percentage": 40}
         ]});
         let (five, weekly) = parse_limits(&data).unwrap();
-        assert!((five.unwrap() - 12.0).abs() < 1e-9);
-        assert!((weekly.unwrap() - 40.0).abs() < 1e-9);
+        assert!((five.unwrap().0 - 12.0).abs() < 1e-9);
+        assert!((weekly.unwrap().0 - 40.0).abs() < 1e-9);
     }
 
     #[test]

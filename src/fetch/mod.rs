@@ -1,7 +1,10 @@
 //! 查询层：调度线程 + 各供应商的额度查询。
 //!
-//! 一个后台线程自带 tokio runtime，每秒醒来看哪些供应商到期，逐个查询。
-//! 成功 → 更新快照；失败 → 保留上次成功的内容，记录原因；401/403/429/网络错误多退避 10 分钟。
+//! 一个后台线程自带 tokio runtime，每秒醒来看哪些供应商到期，到期的**并发**查询
+//! （慢的一家不会挡住别人）。成功 → 更新快照；失败 → 保留上次成功的内容，记录原因。
+//! 网络超时这类临时故障：当场重试两次，仍失败 45 秒后再试；只有 401/403/429 才退避 10 分钟。
+//!
+//! 程序不做任何代理判断或设置：直连也好、TUN 也好、系统代理也好，都由系统决定。
 
 pub mod claude;
 pub mod codex;
@@ -9,7 +12,6 @@ pub mod deepseek;
 pub mod gemini;
 pub mod kimi;
 pub mod minimax;
-pub mod sysproxy;
 pub mod volcengine;
 pub mod zhipu;
 
@@ -34,32 +36,35 @@ pub fn interval_for(id: &str) -> u64 {
     }
 }
 
-/// 出错后的退避（秒）。
+/// 鉴权失败 / 限流后的退避（秒）。
 const BACKOFF: u64 = 600;
 
+/// 临时网络故障后的重试间隔（秒）。
+const RETRY_TRANSIENT: u64 = 45;
+
 /// 两个共享的 HTTP 客户端：
-/// - `http`：正常请求，rustls + gzip，自动跟随代理（环境变量 / 系统代理）。
+/// - `http`：正常请求，rustls + gzip。
 /// - `local`：仅用于 127.0.0.1 的 Antigravity 本地服务——自签证书 + 明文 HTTP/2。
+#[derive(Clone)]
 pub struct Clients {
     pub http: reqwest::Client,
     pub local: reqwest::Client,
 }
 
 impl Clients {
+    /// 程序不做任何代理设置：该走代理还是直连由系统决定（TUN 模式下无感）。
     pub fn new() -> Result<Self, String> {
-        let mut http = reqwest::Client::builder()
-            .user_agent("agent-quota-display/0.1")
-            .timeout(Duration::from_secs(15));
-        // 系统代理（老版 Python 靠 urllib 自动读取；reqwest 不读 macOS 系统代理，这里补齐）
-        if let Some(proxy) = sysproxy::system_proxy() {
-            let p = reqwest::Proxy::all(&proxy).map_err(|e| format!("代理地址无效 {proxy}：{e}"))?;
-            http = http.proxy(p);
-        }
-        let http = http.build().map_err(|e| e.to_string())?;
+        let http = reqwest::Client::builder()
+            .user_agent(concat!("agent-quota-display/", env!("CARGO_PKG_VERSION")))
+            // 超时给得宽：ChatGPT / Claude 的接口时快时慢，慢了就等它，另有重试兜底
+            .timeout(Duration::from_secs(30))
+            .connect_timeout(Duration::from_secs(15))
+            .build()
+            .map_err(|e| e.to_string())?;
         let local = reqwest::Client::builder()
             .danger_accept_invalid_certs(true) // Antigravity 本地服务用自签证书；只对 127.0.0.1 使用（见 try_conn）
             .http2_prior_knowledge()           // 明文端口只接受 HTTP/2
-            .no_proxy()                        // 本机服务绝不能走代理
+            .no_proxy()                        // 本机服务绝不能绕出去
             .timeout(Duration::from_secs(6))
             .build()
             .map_err(|e| e.to_string())?;
@@ -103,9 +108,11 @@ impl Bus {
         self.snapshots.lock().unwrap().get(id).cloned()
     }
 
-    fn store(&self, snapshot: ProviderSnapshot) -> ProviderSnapshot {
-        self.snapshots.lock().unwrap().insert(snapshot.provider.clone(), snapshot.clone());
-        snapshot
+    fn store(&self, snapshot: ProviderSnapshot) {
+        self.snapshots
+            .lock()
+            .unwrap()
+            .insert(snapshot.provider.clone(), snapshot);
     }
 }
 
@@ -114,7 +121,7 @@ pub async fn fetch_one(
     id: &str,
     cfg: &Config,
     clients: &Clients,
-    gemini_conn: &mut Option<GeminiConn>,
+    gemini_conn: &Mutex<Option<GeminiConn>>,
 ) -> Result<ProviderUpdate, FetchError> {
     match id {
         CLAUDE => claude::fetch(cfg, clients).await,
@@ -127,6 +134,59 @@ pub async fn fetch_one(
         DEEPSEEK => deepseek::fetch(cfg, clients).await,
         other => Err(FetchError::other(format!("未知供应商 {other}"))),
     }
+}
+
+/// 查一次；遇到临时网络故障（超时、连接被重置）隔一下再试，最多共 `ATTEMPTS` 次。
+/// 鉴权失败、返回格式不对这类重试也没用的错误直接返回。
+pub async fn fetch_with_retry(
+    id: &str,
+    cfg: &Config,
+    clients: &Clients,
+    gemini_conn: &Mutex<Option<GeminiConn>>,
+) -> Result<ProviderUpdate, FetchError> {
+    const ATTEMPTS: usize = 3;
+    let mut last: Option<FetchError> = None;
+    for attempt in 0..ATTEMPTS {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+        }
+        match fetch_one(id, cfg, clients, gemini_conn).await {
+            Ok(update) => return Ok(update),
+            Err(e) if e.transient => last = Some(e),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| FetchError::other("未知错误")))
+}
+
+/// 并发查完这一批到期的供应商，结果按传入顺序返回。
+/// 任何一家卡住（比如代理很慢）都不会拖住其它几家。
+async fn fetch_concurrent(
+    due: &[&'static str],
+    cfg: &Config,
+    clients: &Arc<Clients>,
+    gemini_conn: &Arc<Mutex<Option<GeminiConn>>>,
+) -> Vec<(&'static str, Result<ProviderUpdate, FetchError>)> {
+    let mut set = tokio::task::JoinSet::new();
+    for id in due {
+        let id: &'static str = id;
+        let cfg = cfg.clone();
+        let clients = Arc::clone(clients);
+        let gemini_conn = Arc::clone(gemini_conn);
+        set.spawn(async move {
+            let result = fetch_with_retry(id, &cfg, &clients, &gemini_conn).await;
+            (id, result)
+        });
+    }
+    let mut out = Vec::with_capacity(due.len());
+    while let Some(joined) = set.join_next().await {
+        match joined {
+            Ok(item) => out.push(item),
+            Err(e) => eprintln!("查询任务异常退出：{e}"),
+        }
+    }
+    out.sort_by_key(|(id, _)| *id);
+    out
 }
 
 /// 启动调度线程。`cfg` 里的配置变化会在几秒内生效（每次循环前重读文件）。
@@ -146,76 +206,77 @@ pub fn spawn_scheduler(cfg: Arc<Mutex<Config>>, bus: Arc<Bus>) {
                 }
             };
             let clients = match Clients::new() {
-                Ok(c) => c,
+                Ok(c) => Arc::new(c),
                 Err(e) => {
                     eprintln!("无法创建 HTTP 客户端：{e}");
                     return;
                 }
             };
-            let mut gemini_conn: Option<GeminiConn> = None;
+            let gemini_conn: Arc<Mutex<Option<GeminiConn>>> = Arc::default();
             let mut next_due: BTreeMap<String, Instant> = BTreeMap::new();
             let mut first = true;
 
             loop {
                 let config = cfg.lock().unwrap().clone();
-                // 首轮全部立刻查；之后到期的才查。启动时错开 200ms，避免一窝蜂。
-                let mut delay = 0u64;
-                for id in crate::model::ALL_PROVIDERS {
-                    if !config.provider_enabled(id) {
-                        continue;
-                    }
-                    let forced = bus.force.lock().unwrap().remove(*id);
-                    let due = first
-                        || forced
-                        || next_due
-                            .get(*id)
-                            .map(|t| Instant::now() >= *t)
-                            .unwrap_or(true);
-                    if !due {
-                        continue;
-                    }
-                    std::thread::sleep(Duration::from_millis(delay.min(2000)));
-                    delay += 200;
 
-                    let started = Instant::now();
-                    let result =
-                        rt.block_on(fetch_one(id, &config, &clients, &mut gemini_conn));
-                    let elapsed = started.elapsed();
+                // 首轮全部立刻查；之后只有到期 / 被手动刷新的才查
+                let forced: HashSet<String> = std::mem::take(&mut *bus.force.lock().unwrap());
+                let due: Vec<&'static str> = crate::model::ALL_PROVIDERS
+                    .iter()
+                    .copied()
+                    .filter(|id| config.provider_enabled(id))
+                    .filter(|id| {
+                        first
+                            || forced.contains(*id)
+                            || next_due.get(*id).is_none_or(|t| Instant::now() >= *t)
+                    })
+                    .collect();
+                first = false;
 
-                    let interval = interval_for(id);
-                    let snapshot = bus
-                        .snapshot_of(id)
-                        .unwrap_or_else(|| ProviderSnapshot::new(id));
-                    let snapshot = match result {
-                        Ok(update) => {
-                            let mut s = snapshot;
-                            s.apply(update.plan, update.content, unix_now());
-                            next_due.insert(id.to_string(), Instant::now() + Duration::from_secs(interval));
-                            s
-                        }
-                        Err(e) => {
-                            let mut s = snapshot;
-                            s.fail(e.msg);
-                            let wait = if e.backoff { BACKOFF } else { interval };
-                            next_due
-                                .insert(id.to_string(), Instant::now() + Duration::from_secs(wait));
-                            s
-                        }
-                    };
-                    let _ = elapsed;
-                    bus.store(snapshot);
+                if !due.is_empty() {
+                    let results =
+                        rt.block_on(fetch_concurrent(&due, &config, &clients, &gemini_conn));
+                    for (id, result) in results {
+                        let interval = interval_for(id);
+                        let snapshot = bus
+                            .snapshot_of(id)
+                            .unwrap_or_else(|| ProviderSnapshot::new(id));
+                        let snapshot = match result {
+                            Ok(update) => {
+                                let mut s = snapshot;
+                                s.apply(update.plan, update.content, unix_now());
+                                next_due.insert(
+                                    id.to_string(),
+                                    Instant::now() + Duration::from_secs(interval),
+                                );
+                                s
+                            }
+                            Err(e) => {
+                                let mut s = snapshot;
+                                s.fail(e.msg);
+                                let wait = if e.backoff {
+                                    BACKOFF
+                                } else if e.transient {
+                                    RETRY_TRANSIENT
+                                } else {
+                                    interval
+                                };
+                                next_due
+                                    .insert(id.to_string(), Instant::now() + Duration::from_secs(wait));
+                                s
+                            }
+                        };
+                        bus.store(snapshot);
+                    }
+                    save_cache(&bus);
                 }
-                if first {
-                    first = false;
-                }
-                save_cache(&bus);
                 std::thread::sleep(Duration::from_millis(1000));
             }
         })
         .expect("启动查询线程失败");
 }
 
-/// 把快照存盘（每次循环一次）。
+/// 把快照存盘（每轮查询后一次）。
 fn save_cache(bus: &Bus) {
     let map = bus.snapshots.lock().unwrap().clone();
     QuotaCache { snapshots: map }.save();

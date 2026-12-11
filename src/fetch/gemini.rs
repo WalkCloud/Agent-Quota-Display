@@ -7,6 +7,8 @@
 //! 3. 进程命令行参数（macOS：pgrep 扫 agy / language_server）；
 //! 4. 进程正在监听的端口（macOS 用 lsof，Windows 用 netstat）。
 
+use std::sync::Mutex;
+
 use serde_json::Value;
 
 use super::{Clients, GeminiConn};
@@ -15,6 +17,9 @@ use crate::model::{
     Content, FetchError, ProviderUpdate, WindowQuota, KEY_FIVE_HOUR, KEY_WEEKLY,
 };
 use crate::util::{json_f64, parse_iso_to_epoch};
+
+/// 一个窗口的解析结果：(已用%, 重置时间 Unix 秒)。
+pub type ParsedWindow = (f64, Option<i64>);
 
 const SVC: &str = "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary";
 const META: &str = "{\"metadata\":{\"ideName\":\"antigravity\",\"extensionName\":\"antigravity\",\"locale\":\"en\",\"ideVersion\":\"unknown\"}}";
@@ -208,10 +213,10 @@ fn listening_ports(pid: u32) -> Vec<u16> {
 }
 
 /// 解析 RetrieveUserQuotaSummary 的返回（纯函数，测试用）。
-/// 返回 (5h 已用%, 周 已用%, 是否有 gemini 桶)。
-pub fn parse_summary(body: &Value) -> Option<(Option<f64>, Option<f64>)> {
+/// 每个窗口是 (已用%, 重置时间 Unix 秒)。
+pub fn parse_summary(body: &Value) -> Option<(Option<ParsedWindow>, Option<ParsedWindow>)> {
     let groups = body.pointer("/response/groups")?.as_array()?;
-    let mut buckets: Vec<(String, f64, Option<i64>)> = Vec::new();
+    let mut buckets: Vec<(String, ParsedWindow)> = Vec::new();
     for g in groups {
         let Some(arr) = g.get("buckets").and_then(|b| b.as_array()) else { continue };
         for b in arr {
@@ -240,7 +245,7 @@ pub fn parse_summary(body: &Value) -> Option<(Option<f64>, Option<f64>)> {
                     }
                 }
             };
-            buckets.push((id.to_string(), frac, reset));
+            buckets.push((id.to_string(), ((1.0 - frac).clamp(0.0, 1.0) * 100.0, reset)));
         }
     }
     if buckets.is_empty() {
@@ -248,27 +253,26 @@ pub fn parse_summary(body: &Value) -> Option<(Option<f64>, Option<f64>)> {
     }
     let mut five = None;
     let mut weekly = None;
-    for (id, frac, _reset) in &buckets {
-        let used = (1.0 - frac).clamp(0.0, 1.0) * 100.0;
+    for (id, window) in &buckets {
         let low = id.to_lowercase();
         if low.contains("gemini") && low.contains("5h") {
-            five = Some(used);
+            five = Some(*window);
         } else if low.contains("gemini") && (low.contains("week") || low.contains("7d")) {
-            weekly = Some(used);
+            weekly = Some(*window);
         }
     }
     // 没有 gemini 前缀时退回泛匹配（老的桶命名）
     if five.is_none() {
         five = buckets
             .iter()
-            .find(|(id, _, _)| { let l = id.to_lowercase(); l.contains("5h") || l.contains("five") })
-            .map(|(_, f, _)| (1.0 - f) * 100.0);
+            .find(|(id, _)| { let l = id.to_lowercase(); l.contains("5h") || l.contains("five") })
+            .map(|(_, window)| *window);
     }
     if weekly.is_none() {
         weekly = buckets
             .iter()
-            .find(|(id, _, _)| { let l = id.to_lowercase(); l.contains("week") || l.contains("7d") })
-            .map(|(_, f, _)| (1.0 - f) * 100.0);
+            .find(|(id, _)| { let l = id.to_lowercase(); l.contains("week") || l.contains("7d") })
+            .map(|(_, window)| *window);
     }
     Some((five, weekly))
 }
@@ -302,16 +306,16 @@ fn conn_url(conn: &GeminiConn) -> String {
     format!("{}://127.0.0.1:{}{}", if conn.tls { "https" } else { "http" }, conn.port, SVC)
 }
 
-fn to_update(five: Option<f64>, weekly: Option<f64>) -> Option<ProviderUpdate> {
+fn to_update(five: Option<ParsedWindow>, weekly: Option<ParsedWindow>) -> Option<ProviderUpdate> {
     if five.is_none() && weekly.is_none() {
         return None;
     }
     let mut windows = Vec::new();
-    if let Some(u) = five {
-        windows.push(WindowQuota::new(KEY_FIVE_HOUR, "5h", u, None));
+    if let Some((used, resets_at)) = five {
+        windows.push(WindowQuota::new(KEY_FIVE_HOUR, "5h", used, resets_at));
     }
-    if let Some(u) = weekly {
-        windows.push(WindowQuota::new(KEY_WEEKLY, "周", u, None));
+    if let Some((used, resets_at)) = weekly {
+        windows.push(WindowQuota::new(KEY_WEEKLY, "周", used, resets_at));
     }
     Some(ProviderUpdate { plan: None, content: Content::Windows { windows } })
 }
@@ -319,16 +323,17 @@ fn to_update(five: Option<f64>, weekly: Option<f64>) -> Option<ProviderUpdate> {
 pub async fn fetch(
     _cfg: &Config,
     clients: &Clients,
-    cached: &mut Option<GeminiConn>,
+    cached: &Mutex<Option<GeminiConn>>,
 ) -> Result<ProviderUpdate, FetchError> {
-    // 1. 上次成功的连接
-    if let Some(conn) = cached.clone() {
+    // 1. 上次成功的连接（先把锁放开，再去请求）
+    let previous = cached.lock().unwrap().clone();
+    if let Some(conn) = previous {
         if let Ok(body) = try_conn(clients, &conn).await
             && let Some((five, weekly)) = parse_summary(&body)
                 && let Some(update) = to_update(five, weekly) {
                     return Ok(update);
                 }
-        *cached = None;
+        *cached.lock().unwrap() = None;
     }
 
     // 2-4. 重新发现
@@ -352,7 +357,7 @@ pub async fn fetch(
                 if five.is_none() && weekly.is_none() {
                     continue;
                 }
-                *cached = Some(conn);
+                *cached.lock().unwrap() = Some(conn);
                 return to_update(five, weekly)
                     .ok_or_else(|| FetchError::other("本地服务返回的桶为空"));
             }
@@ -378,8 +383,18 @@ mod tests {
             ]}]}
         });
         let (five, weekly) = parse_summary(&body).unwrap();
-        assert!((five.unwrap() - 60.0).abs() < 1e-9);
-        assert!((weekly.unwrap() - 100.0).abs() < 1e-9);
+        let five = five.unwrap();
+        let weekly = weekly.unwrap();
+        assert!((five.0 - 60.0).abs() < 1e-9);
+        assert!((weekly.0 - 100.0).abs() < 1e-9);
+        // resetTime（ISO 字符串）要带出去，界面靠它显示刷新时间
+        assert_eq!(five.1, parse_iso_to_epoch("2026-12-11T09:47:37Z"));
+        assert_eq!(weekly.1, parse_iso_to_epoch("2026-12-13T00:17:27Z"));
+
+        let update = to_update(Some(five), Some(weekly)).unwrap();
+        let Content::Windows { windows } = update.content else { panic!("应是窗口") };
+        assert_eq!(windows[0].resets_at, five.1, "5h 重置时间丢失");
+        assert_eq!(windows[1].resets_at, weekly.1, "周重置时间丢失");
     }
 
     #[test]
@@ -392,8 +407,10 @@ mod tests {
             ]}]}
         });
         let (five, weekly) = parse_summary(&body).unwrap();
-        assert!((five.unwrap() - 100.0).abs() < 1e-9);
-        assert!((weekly.unwrap() - 0.0).abs() < 1e-9);
+        assert!((five.unwrap().0 - 100.0).abs() < 1e-9);
+        let weekly = weekly.unwrap();
+        assert!((weekly.0 - 0.0).abs() < 1e-9);
+        assert_eq!(weekly.1, None, "没用过的窗口没有重置时间");
     }
 
     #[test]
@@ -405,8 +422,8 @@ mod tests {
             ]}]}
         });
         let (five, weekly) = parse_summary(&body).unwrap();
-        assert!((five.unwrap() - 10.0).abs() < 1e-9);
-        assert!((weekly.unwrap() - 80.0).abs() < 1e-9);
+        assert!((five.unwrap().0 - 10.0).abs() < 1e-9);
+        assert!((weekly.unwrap().0 - 80.0).abs() < 1e-9);
     }
 
     #[test]

@@ -1,31 +1,70 @@
-//! 双弧圆环单元格：一个圆同时展示 5 小时（上弧）与每周（下弧）两个窗口。
+//! 单元格：一个圆环同时展示 5 小时（上弧）与每周（下弧）两个窗口，两段弧之间留出间隙。
+//!
+//! ```text
+//!            ╭─────╮             环：外径 54pt，线宽 5.5pt，上弧短、下弧长，中间断开
+//!           │  78%  │            环心：5 小时窗口还剩多少
+//!            ╰─────╯
+//!   ● GLM           max          名称 + 档位
+//!   ● 5h     78%     22:38      上弧的图例 · 剩余 · 几点刷新
+//!   ● 周      2%   周六08:38    下弧的图例 · 剩余 · 几点刷新
+//! ```
+//!
+//! 所有尺寸单位是「点」，由 egui 按屏幕缩放比换算成像素，所以各种分辨率的屏幕上观感一致。
 
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Response, Sense, Stroke, Vec2};
+use egui::{Align2, Color32, Pos2, Rect, Vec2};
 
-use crate::model::{Content, ProviderSnapshot, KEY_FIVE_HOUR, KEY_WEEKLY};
+use crate::model::{Balance, Content, ProviderSnapshot, KEY_FIVE_HOUR, KEY_WEEKLY};
+use crate::util::reset_clock;
+use super::fonts;
+use super::theme::{self, Pen, LOW, LOW_RED, WARN};
 
-/// 单元格布局常量。
-pub const CELL_W: f32 = 76.0;
-pub const RING_D: f32 = 46.0;
-pub const PAD: f32 = 10.0;
-const LINE_W: f32 = 5.0;
+/// 单元格与面板的内边距。
+pub const CELL_W: f32 = 104.0;
+pub const CELL_H: f32 = 104.0;
+pub const CELL_GAP: f32 = 4.0;
+pub const ROW_GAP: f32 = 4.0;
+pub const PAD_X: f32 = 8.0;
+pub const PAD_Y: f32 = 10.0;
 
-/// 剩余 ≤ 20% 变红。
-const LOW_RED: Color32 = Color32::from_rgb(255, 69, 59);
+/// 圆环外径与线宽。
+const RING_D: f32 = 54.0;
+const RING_W: f32 = 5.5;
 
-/// 供应商品牌色（按展示顺序）。
+/// 百分比列的右边界（时间列右对齐到单元格右缘，两者之间留空隙）。
+const PCT_RIGHT: f32 = 52.0;
+
+/// 名称行和两行数据的纵向中心（相对单元格顶边）。
+const NAME_Y: f32 = 65.5;
+const ROW_Y: [f32; 2] = [80.5, 95.5];
+
+/// 两段弧的角度范围（度）。屏幕坐标 y 向下：-90° 是正上方，角度增大 = 顺时针。
+/// 缺口开在右上方(-21°)和左上方(201°)各 [`GAP`] 度，所以上下两弧之间有一条清楚的间隙。
+const GAP: f32 = 12.0;
+/// 上弧：从左侧越过顶部到右侧，较短（约 126°）。
+const ARC_FIVE: (f32, f32) = (201.0 + GAP / 2.0, 339.0 - GAP / 2.0);
+/// 下弧：从右侧绕过底部回到左侧，较长（约 210°）。
+const ARC_WEEKLY: (f32, f32) = (-21.0 + GAP / 2.0, 201.0 - GAP / 2.0);
+
+/// 供应商品牌色。
 pub fn provider_color(id: &str) -> Color32 {
     match id {
-        "claude" => Color32::from_rgb(217, 120, 87),   // 陶土橙
-        "codex" => Color32::from_rgb(219, 224, 235),   // 银灰
-        "gemini" => Color32::from_rgb(77, 140, 245),   // 蓝
-        "zhipu" => Color32::from_rgb(108, 92, 231),    // 蓝紫
-        "kimi" => Color32::from_rgb(48, 209, 89),      // 绿
-        "minimax" => Color32::from_rgb(255, 159, 67),  // 橙
-        "volcengine" => Color32::from_rgb(255, 92, 92),// 红
-        "deepseek" => Color32::from_rgb(77, 107, 254), // DeepSeek 蓝
-        _ => Color32::from_rgb(160, 160, 170),
+        "claude" => Color32::from_rgb(217, 119, 87),    // 陶土橙
+        "codex" => Color32::from_rgb(176, 184, 200),    // 银灰
+        "gemini" => Color32::from_rgb(77, 139, 245),    // 蓝
+        "zhipu" => Color32::from_rgb(124, 106, 255),    // 蓝紫
+        "kimi" => Color32::from_rgb(48, 209, 89),       // 绿
+        "minimax" => Color32::from_rgb(255, 159, 67),   // 橙
+        "volcengine" => Color32::from_rgb(40, 199, 172),// 青
+        "deepseek" => Color32::from_rgb(77, 107, 254),  // 蓝
+        _ => Color32::from_gray(160),
     }
+}
+
+/// 两个窗口各自的弧色：上弧（5 小时）提亮、下弧（周）压暗——同一个色系，但一眼分得清。
+/// 圆环下面两行开头的图例圆点用的是同样的颜色。
+pub fn window_colors(id: &str) -> (Color32, Color32) {
+    let brand = provider_color(id);
+    (theme::mix(brand, Color32::WHITE, 0.38), theme::mix(brand, Color32::BLACK, 0.16))
 }
 
 pub fn provider_name(id: &str) -> &'static str {
@@ -42,249 +81,306 @@ pub fn provider_name(id: &str) -> &'static str {
     }
 }
 
-/// 画一段圆弧（环形扇区，用 Mesh 三角带填充，两端加圆头）。
-fn ring_segment(painter: &Painter, center: Pos2, radius: f32, start_deg: f32, end_deg: f32, color: Color32) {
-    if end_deg <= start_deg {
+/// 某个窗口此刻的剩余（0–100）；没有这个窗口返回 `None`。
+fn remaining_of(snapshot: &ProviderSnapshot, key: &str, now: i64) -> Option<f64> {
+    snapshot.window(key).map(|w| w.remaining_pct(now))
+}
+
+/// 一段弧：轨道 + 按剩余比例填充（带一点柔光），剩余 ≤ 20% 变红。
+fn arc_fill(pen: &Pen, center: Pos2, sector: (f32, f32), remaining: Option<f64>, color: Color32) {
+    let radius = (RING_D - RING_W) / 2.0;
+    let low = remaining.is_some_and(|r| r <= LOW);
+    let track = if low { theme::rgba(LOW_RED.r(), LOW_RED.g(), LOW_RED.b(), 0.17) } else { theme::white(0.075) };
+    theme::arc_band(pen, center, radius, RING_W, sector.0, sector.1, track, track);
+
+    let Some(remaining) = remaining else { return };
+    if remaining <= 0.3 {
         return;
     }
-    let span = end_deg - start_deg;
-    let steps = ((span / 4.0).ceil() as usize).clamp(2, 240);
-    let outer = radius - LINE_W / 2.0;
-    let inner = outer - LINE_W;
-
-    let mut mesh = egui::Mesh::default();
-    for i in 0..=steps {
-        let a = (start_deg + span * i as f32 / steps as f32).to_radians();
-        let (cos, sin) = (a.cos(), a.sin());
-        let idx = mesh.vertices.len() as u32;
-        mesh.vertices.push(egui::epaint::Vertex {
-            pos: center + Vec2::new(outer * cos, outer * sin),
-            uv: egui::epaint::WHITE_UV,
-            color,
-        });
-        mesh.vertices.push(egui::epaint::Vertex {
-            pos: center + Vec2::new(inner * cos, inner * sin),
-            uv: egui::epaint::WHITE_UV,
-            color,
-        });
-        if i > 0 {
-            let base = idx - 2;
-            mesh.add_triangle(base, base + 1, base + 2);
-            mesh.add_triangle(base + 1, base + 3, base + 2);
-        }
-    }
-    painter.add(egui::Shape::Mesh(std::sync::Arc::new(mesh)));
-    // 两端圆头
-    for a in [start_deg, end_deg] {
-        let r = a.to_radians();
-        let mid = radius - LINE_W / 2.0;
-        painter.circle_filled(center + Vec2::new(mid * r.cos(), mid * r.sin()), LINE_W / 2.0, color);
-    }
+    let fill = if low { LOW_RED } else { color };
+    let tip = theme::mix(fill, Color32::WHITE, 0.30);
+    let end = sector.0 + (sector.1 - sector.0) * (remaining.clamp(0.0, 100.0) as f32 / 100.0);
+    // 柔光：比本体宽一圈、很淡的同色，让弧看起来是"亮"的而不是贴上去的一块色
+    theme::arc_band(pen, center, radius, RING_W + 6.0, sector.0, end, theme::fade(fill, 0.11), theme::fade(tip, 0.11));
+    theme::arc_band(pen, center, radius, RING_W, sector.0, end, fill, tip);
 }
 
-/// 单个窗口的填充弧段角度范围。
-/// 上弧（5h）：-156° → -24°（132°）；下弧（周）：-18° → 198°（216°）；段间 6° 缺口。
-fn sector(key: &str) -> (f32, f32) {
-    if key == KEY_FIVE_HOUR { (-156.0, -24.0) } else { (-18.0, 198.0) }
-}
-
-fn arc_fill(painter: &Painter, center: Pos2, radius: f32, key: &str, remaining: Option<f32>, color: Color32) {
-    let (start, end) = sector(key);
-    // 预乘白色的 13%：轨道
-    let track = Color32::from_rgba_premultiplied(33, 33, 33, 33);
-    ring_segment(painter, center, radius, start, end, track);
-    let Some(remaining) = remaining else { return };
-    let span = end - start;
-    let fill_end = start + span * (remaining.clamp(0.0, 100.0) / 100.0);
-    if fill_end > start + 0.5 {
-        let tint = if remaining <= 20.0 { LOW_RED } else { color };
-        ring_segment(painter, center, radius, start, fill_end, tint);
-    }
-}
-
-/// 环心图标。
-fn draw_icon(painter: &Painter, center: Pos2, id: &str, radius: f32) {
-    let white = Color32::WHITE;
-    match id {
-        // Claude：六辐星芒
-        "claude" => {
-            let r = radius * 0.42;
-            for a in 0..3 {
-                let ang = (a as f32) * 60.0_f32.to_radians();
-                let (dx, dy) = (r * ang.cos(), r * ang.sin());
-                painter.line_segment([center - Vec2::new(dx, dy), center + Vec2::new(dx, dy)], Stroke::new(1.8, white));
-            }
-        }
-        // Codex：</>
-        "codex" => {
-            let s = radius * 0.34;
-            let sw = Stroke::new(1.7, white);
-            painter.line_segment([center + Vec2::new(-s, -s * 0.75), center + Vec2::new(-s * 1.8, 0.0)], sw);
-            painter.line_segment([center + Vec2::new(-s * 1.8, 0.0), center + Vec2::new(-s, s * 0.75)], sw);
-            painter.line_segment([center + Vec2::new(s, -s * 0.75), center + Vec2::new(s * 1.8, 0.0)], sw);
-            painter.line_segment([center + Vec2::new(s * 1.8, 0.0), center + Vec2::new(s, s * 0.75)], sw);
-            painter.line_segment([center + Vec2::new(s * 0.35, -s * 0.9), center + Vec2::new(-s * 0.35, s * 0.9)], sw);
-        }
-        // Gemini：四角星光（菱形星）
-        "gemini" => {
-            let r = radius * 0.46;
-            let k = r * 0.18;
-            let pts = vec![
-                center + Vec2::new(0.0, -r),
-                center + Vec2::new(k, -k),
-                center + Vec2::new(r, 0.0),
-                center + Vec2::new(k, k),
-                center + Vec2::new(0.0, r),
-                center + Vec2::new(-k, k),
-                center + Vec2::new(-r, 0.0),
-                center + Vec2::new(-k, -k),
-            ];
-            painter.add(egui::Shape::convex_polygon(pts, white, Stroke::NONE));
-        }
-        // 其余用首字母
-        _ => {
-            let ch = match id {
-                "zhipu" => "Z",
-                "kimi" => "K",
-                "minimax" => "M",
-                "volcengine" => "火",
-                "deepseek" => "D",
-                _ => "?",
-            };
-            painter.text(
-                center,
-                Align2::CENTER_CENTER,
-                ch,
-                FontId::proportional(radius * 0.62),
-                white,
-            );
-        }
-    }
-}
-
-/// 单行小字："5h 62% · 3时12分"。
-fn window_line(snapshot: &ProviderSnapshot, key: &str, label: &str, now: i64) -> String {
-    match snapshot.window(key) {
-        Some(w) => {
-            let remaining = w.remaining_pct(now);
-            let cd = crate::util::countdown(w.resets_at, now, true); // 窄单元格去掉"后"
-            format!("{label} {}%·{}", remaining as i32, cd)
-        }
-        None => format!("{label} —"),
-    }
-}
-
-/// 画一个供应商单元格，返回这块区域的响应（悬停 / 点击用）。
-pub fn paint_cell(
-    ui: &mut egui::Ui,
-    snapshot: &ProviderSnapshot,
-    rect: Rect,
-    now: i64,
-) -> Response {
-    let painter = ui.painter_at(rect);
-    let color = provider_color(&snapshot.provider);
-    let center = Pos2::new(rect.center().x, rect.top() + PAD + RING_D / 2.0);
-    let radius = RING_D / 2.0;
-
+/// 环心的大字：5 小时窗口剩余（没有 5 小时就看周窗口）。返回 (文字, 颜色, 字号)。
+fn hero(snapshot: &ProviderSnapshot, now: i64) -> (String, Color32, f32) {
+    let muted = theme::white(0.30);
     match &snapshot.content {
         Content::Windows { windows } => {
-            // 上弧：5h；下弧：周；其余窗口只进悬停明细
-            let five = windows.iter().find(|w| w.key == KEY_FIVE_HOUR);
-            let weekly = windows.iter().find(|w| w.key == KEY_WEEKLY);
-            if five.is_none() && weekly.is_none() {
-                // 只有其他窗口（如月度）：整圈画第一档
-                if let Some(w) = windows.first() {
-                    ring_segment(&painter, center, radius, -180.0, 180.0, Color32::from_rgba_premultiplied(33, 33, 33, 33));
-                    let remaining = w.remaining_pct(now) as f32;
-                    let tint = if remaining <= 20.0 { LOW_RED } else { color };
-                    ring_segment(&painter, center, radius, -180.0, -180.0 + 360.0 * remaining / 100.0, tint);
-                } else {
-                    ring_segment(&painter, center, radius, -180.0, 180.0, Color32::from_rgba_premultiplied(33, 33, 33, 33));
+            let pick = snapshot
+                .window(KEY_FIVE_HOUR)
+                .or_else(|| snapshot.window(KEY_WEEKLY))
+                .or_else(|| windows.first());
+            match pick {
+                Some(w) => {
+                    let remaining = w.remaining_pct(now);
+                    let color = if remaining <= LOW { LOW_RED } else { theme::white(0.96) };
+                    (format!("{}%", remaining.round() as i32), color, 13.5)
                 }
+                None => ("—".to_string(), muted, 13.5),
+            }
+        }
+        Content::Balance(b) => (balance_text(b), theme::white(0.96), 13.0),
+        Content::Empty => ("—".to_string(), muted, 13.5),
+    }
+}
+
+fn balance_text(b: &Balance) -> String {
+    let symbol = match b.currency.as_str() {
+        "CNY" | "RMB" => "¥",
+        "USD" => "$",
+        "EUR" => "€",
+        other => return format!("{other} {:.0}", b.amount),
+    };
+    let a = b.amount;
+    if a >= 10_000.0 {
+        format!("{symbol}{:.1}万", a / 10_000.0)
+    } else if a >= 100.0 || a < 0.0 {
+        format!("{symbol}{a:.0}")
+    } else {
+        format!("{symbol}{a:.2}")
+    }
+}
+
+/// 刷新时间那一格的文字和明暗。还没开始用的窗口没有重置时间，直接写"已满"。
+fn clock_text(remaining: f64, resets_at: Option<i64>, now: i64) -> (String, f32) {
+    if resets_at.is_none() && remaining >= 99.5 {
+        return ("已满".to_string(), 0.40);
+    }
+    let text = reset_clock(resets_at, now, false);
+    let alpha = if text == "—" { 0.26 } else { 0.58 };
+    (text, alpha)
+}
+
+/// 圆环下面一行的内容：`window` = (剩余%, 刷新时间)；`None` = 没有这个窗口。
+struct Row<'a> {
+    y: f32,
+    color: Color32,
+    label: &'a str,
+    window: Option<(f64, Option<i64>)>,
+}
+
+/// 圆环下面的一行：图例圆点 · 窗口名 · 剩余 · 刷新时间。
+fn row(pen: &Pen, rect: Rect, row: Row<'_>, now: i64) {
+    let Row { y, color, label, window } = row;
+    let font = fonts::regular(10.0);
+    let center = |x: f32| Pos2::new(x, rect.top() + y);
+
+    match window {
+        Some((r, resets_at)) => {
+            let low = r <= LOW;
+            let accent = if low { LOW_RED } else { color };
+            pen.circle(center(rect.left() + 2.5), 2.25, accent);
+            pen.text(center(rect.left() + 9.0), Align2::LEFT_CENTER, label, font.clone(), theme::white(0.50));
+            pen.text(
+                center(rect.left() + PCT_RIGHT),
+                Align2::RIGHT_CENTER,
+                format!("{}%", r.round() as i32),
+                fonts::semibold(10.0),
+                if low { LOW_RED } else { theme::white(0.92) },
+            );
+            let (text, alpha) = clock_text(r, resets_at, now);
+            pen.text(center(rect.right()), Align2::RIGHT_CENTER, text, font, theme::white(alpha));
+        }
+        None => {
+            pen.circle(center(rect.left() + 2.5), 2.25, theme::white(0.12));
+            pen.text(center(rect.left() + 9.0), Align2::LEFT_CENTER, label, font.clone(), theme::white(0.26));
+            pen.text(center(rect.left() + PCT_RIGHT), Align2::RIGHT_CENTER, "—", font, theme::white(0.26));
+        }
+    }
+}
+
+/// 画一个供应商单元格。`hot` = 鼠标正停在这一格上。
+pub fn paint_cell(pen: &Pen, snapshot: &ProviderSnapshot, rect: Rect, now: i64, hot: bool) {
+    if hot {
+        pen.rounded(rect.expand2(Vec2::new(1.0, 2.0)), 12.0, theme::white(0.05));
+    }
+    let center = Pos2::new(rect.center().x, rect.top() + RING_D / 2.0);
+    let (color_five, color_weekly) = window_colors(&snapshot.provider);
+
+    match &snapshot.content {
+        Content::Windows { windows } if !windows.is_empty() => {
+            let five = remaining_of(snapshot, KEY_FIVE_HOUR, now);
+            let weekly = remaining_of(snapshot, KEY_WEEKLY, now);
+            if five.is_none() && weekly.is_none() {
+                // 只有别的窗口（比如月度）：整圈画这一档
+                let remaining = windows[0].remaining_pct(now);
+                arc_fill(pen, center, ARC_FIVE, Some(remaining), color_five);
+                arc_fill(pen, center, ARC_WEEKLY, Some(remaining), color_five);
             } else {
-                arc_fill(&painter, center, radius, KEY_FIVE_HOUR, five.map(|w| w.remaining_pct(now) as f32), color);
-                arc_fill(&painter, center, radius, KEY_WEEKLY, weekly.map(|w| w.remaining_pct(now) as f32), color);
+                arc_fill(pen, center, ARC_FIVE, five, color_five);
+                arc_fill(pen, center, ARC_WEEKLY, weekly, color_weekly);
             }
         }
         Content::Balance(_) => {
-            // 余额：整圈品牌色
-            ring_segment(&painter, center, radius, -180.0, 180.0, color);
+            // 余额型没有窗口：整圈用品牌色
+            let color = provider_color(&snapshot.provider);
+            let radius = (RING_D - RING_W) / 2.0;
+            theme::arc_band(pen, center, radius, RING_W, ARC_FIVE.0, ARC_FIVE.1, theme::mix(color, Color32::WHITE, 0.2), color);
+            theme::arc_band(pen, center, radius, RING_W, ARC_WEEKLY.0, ARC_WEEKLY.1, color, theme::mix(color, Color32::WHITE, 0.2));
         }
-        Content::Empty => {
-            ring_segment(&painter, center, radius, -180.0, 180.0, Color32::from_rgba_premultiplied(33, 33, 33, 33));
+        Content::Empty | Content::Windows { .. } => {
+            arc_fill(pen, center, ARC_FIVE, None, color_five);
+            arc_fill(pen, center, ARC_WEEKLY, None, color_weekly);
         }
     }
-    draw_icon(&painter, center, &snapshot.provider, radius);
 
-    // 环下两行小字
-    let text_y = rect.top() + PAD + RING_D + 4.0;
+    // 环心
+    let (text, color, size) = hero(snapshot, now);
+    pen.text(center + Vec2::new(0.0, 0.5), Align2::CENTER_CENTER, text, fonts::semibold(size), color);
+
+    // 名称 + 档位
+    let name_y = rect.top() + NAME_Y;
+    pen.circle(Pos2::new(rect.left() + 2.5, name_y), 2.5, provider_color(&snapshot.provider));
+    pen.text(
+        Pos2::new(rect.left() + 9.0, name_y),
+        Align2::LEFT_CENTER,
+        provider_name(&snapshot.provider),
+        fonts::semibold(10.5),
+        theme::white(0.92),
+    );
+    if let Some(plan) = &snapshot.plan {
+        pen.text(Pos2::new(rect.right(), name_y), Align2::RIGHT_CENTER, plan, fonts::regular(10.0), theme::white(0.40));
+    }
+
+    // 圆环下面两行
+    let draw_row = |y: f32, color: Color32, label: &str, w: Option<&crate::model::WindowQuota>| {
+        row(
+            pen,
+            rect,
+            Row { y, color, label, window: w.map(|w| (w.remaining_pct(now), w.resets_at)) },
+            now,
+        );
+    };
     match &snapshot.content {
-        Content::Windows { .. } => {
-            painter.text(
-                Pos2::new(rect.center().x, text_y),
-                Align2::CENTER_TOP,
-                window_line(snapshot, KEY_FIVE_HOUR, "5h", now),
-                FontId::proportional(9.0),
-                Color32::from_rgba_unmultiplied(255, 255, 255, 158),
-            );
-            painter.text(
-                Pos2::new(rect.center().x, text_y + 13.0),
-                Align2::CENTER_TOP,
-                window_line(snapshot, KEY_WEEKLY, "周", now),
-                FontId::proportional(9.0),
-                Color32::from_rgba_unmultiplied(255, 255, 255, 158),
-            );
+        Content::Windows { windows } => {
+            let five = snapshot.window(KEY_FIVE_HOUR);
+            let weekly = snapshot.window(KEY_WEEKLY);
+            if five.is_none() && weekly.is_none() {
+                // 只有别的窗口（比如月度）：整圈画的这一档占第一行
+                let label = windows.first().map(|w| w.label.as_str()).unwrap_or("—");
+                draw_row(ROW_Y[0], color_five, label, windows.first());
+            } else {
+                draw_row(ROW_Y[0], color_five, "5h", five);
+                draw_row(ROW_Y[1], color_weekly, "周", weekly);
+            }
         }
         Content::Balance(b) => {
-            let sym = match b.currency.as_str() { "CNY" => "¥", "USD" => "$", c => c };
-            painter.text(
-                Pos2::new(rect.center().x, text_y),
-                Align2::CENTER_TOP,
-                format!("{sym}{:.2}", b.amount),
-                FontId::proportional(10.0),
-                Color32::WHITE,
+            let at = |y: f32| Pos2::new(rect.left() + 2.5, rect.top() + y);
+            let font = fonts::regular(10.0);
+            pen.circle(at(ROW_Y[0]), 2.25, provider_color(&snapshot.provider));
+            pen.text(Pos2::new(rect.left() + 9.0, at(ROW_Y[0]).y), Align2::LEFT_CENTER, "余额", font.clone(), theme::white(0.50));
+            pen.text(
+                Pos2::new(rect.right(), at(ROW_Y[0]).y),
+                Align2::RIGHT_CENTER,
+                balance_text(b),
+                fonts::semibold(10.0),
+                theme::white(0.92),
             );
-            painter.text(
-                Pos2::new(rect.center().x, text_y + 13.0),
-                Align2::CENTER_TOP,
-                "余额",
-                FontId::proportional(9.0),
-                Color32::from_rgba_unmultiplied(255, 255, 255, 158),
-            );
+            if let Some(updated) = snapshot.updated {
+                pen.text(
+                    Pos2::new(rect.right(), at(ROW_Y[1]).y),
+                    Align2::RIGHT_CENTER,
+                    format!("更新 {}", crate::util::clock_hm(updated)),
+                    font,
+                    theme::white(0.40),
+                );
+            }
         }
         Content::Empty => {
-            painter.text(
-                Pos2::new(rect.center().x, text_y),
-                Align2::CENTER_TOP,
-                "—",
-                FontId::proportional(10.0),
-                Color32::from_rgba_unmultiplied(255, 255, 255, 120),
-            );
+            draw_row(ROW_Y[0], color_five, "5h", None);
+            draw_row(ROW_Y[1], color_weekly, "周", None);
         }
     }
 
-    let mut response = ui.allocate_rect(rect, Sense::hover());
-    if let Some(err) = &snapshot.error {
-        // 出错的供应商：环心图标右侧加一个小红点
-        painter.circle_filled(Pos2::new(rect.right() - 4.0, rect.top() + 6.0), 3.0, LOW_RED);
-        response = response.on_hover_text(err.clone());
+    // 角标：查询出错。完全没有数据 = 红；还留着上次的数据 = 黄（数据是旧的）。
+    if snapshot.error.is_some() {
+        let has_data = match &snapshot.content {
+            Content::Windows { windows } => !windows.is_empty(),
+            Content::Balance(_) => true,
+            Content::Empty => false,
+        };
+        let badge = center + Vec2::new(20.0, -20.0);
+        pen.circle_stroked(badge, 2.75, if has_data { WARN } else { LOW_RED }, egui::Stroke::new(1.5, theme::rgba(22, 22, 26, 0.96)));
     }
-    response
 }
 
-/// 整个小组件的内容尺寸。
+/// 几个单元格排成几列几行。`columns` = 0 表示自动：≤5 家单行，更多则每行 4 个。
+pub fn layout(cell_count: usize, columns: usize) -> (usize, usize) {
+    let cells = cell_count.max(1);
+    let cols = if columns > 0 {
+        columns.min(cells)
+    } else if cells <= 5 {
+        cells
+    } else {
+        4
+    };
+    (cols, cells.div_ceil(cols))
+}
+
+/// 整个小组件的内容尺寸（不含窗口边框）。
 pub fn content_size(cell_count: usize, columns: usize) -> Vec2 {
-    if cell_count == 0 {
-        return Vec2::new(CELL_W + PAD * 2.0, cell_height());
-    }
-    let cols = if columns > 0 { columns.min(cell_count) } else if cell_count <= 5 { cell_count } else { 4 };
-    let rows = cell_count.div_ceil(cols);
+    let (cols, rows) = layout(cell_count, columns);
     Vec2::new(
-        cols as f32 * CELL_W + (cols as f32 - 1.0) * 8.0 + PAD * 2.0,
-        rows as f32 * cell_height() + (rows as f32 - 1.0) * 6.0 + PAD * 2.0,
+        PAD_X * 2.0 + cols as f32 * CELL_W + (cols as f32 - 1.0) * CELL_GAP,
+        PAD_Y * 2.0 + rows as f32 * CELL_H + (rows as f32 - 1.0) * ROW_GAP,
     )
 }
 
-pub fn cell_height() -> f32 {
-    PAD + RING_D + 4.0 + 26.0 + PAD
+/// 每行几个单元格（`columns` = 0 表示自动）。
+pub fn columns_for(cell_count: usize, columns: usize) -> usize {
+    layout(cell_count, columns).0
+}
+
+/// 第 `index` 个单元格的位置；`cols` 是每行的个数（见 [`columns_for`]）。
+pub fn cell_rect(panel: Rect, index: usize, cols: usize) -> Rect {
+    let (col, row) = (index % cols, index / cols);
+    Rect::from_min_size(
+        Pos2::new(panel.left() + PAD_X + col as f32 * (CELL_W + CELL_GAP), panel.top() + PAD_Y + row as f32 * (CELL_H + ROW_GAP)),
+        Vec2::new(CELL_W, CELL_H),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arcs_leave_a_gap_and_together_fill_the_ring() {
+        // 上弧：左上缺口之后出发，到右上缺口之前结束（越过顶部）
+        assert!((ARC_FIVE.0 - 207.0).abs() < 1e-3 && (ARC_FIVE.1 - 333.0).abs() < 1e-3);
+        // 下弧：右上缺口之后出发，到左上缺口之前结束（绕过底部）
+        assert!((ARC_WEEKLY.0 - -15.0).abs() < 1e-3 && (ARC_WEEKLY.1 - 195.0).abs() < 1e-3);
+        // 两处缺口各 GAP 度：右侧 333° → 345°，左侧 195° → 207°
+        assert!((ARC_WEEKLY.0 + 360.0 - ARC_FIVE.1 - GAP).abs() < 1e-3, "右侧缺口宽度不对");
+        assert!((ARC_FIVE.0 - ARC_WEEKLY.1 - GAP).abs() < 1e-3, "左侧缺口宽度不对");
+        // 两段弧加两个缺口正好一整圈
+        let total = (ARC_FIVE.1 - ARC_FIVE.0) + (ARC_WEEKLY.1 - ARC_WEEKLY.0) + 2.0 * GAP;
+        assert!((total - 360.0).abs() < 1e-3, "弧 + 缺口应正好一圈：{total}");
+        // 上弧比下弧短
+        assert!(ARC_FIVE.1 - ARC_FIVE.0 < ARC_WEEKLY.1 - ARC_WEEKLY.0);
+        // 缺口在环上大约 5pt 宽，肉眼看得见
+        let gap_pt = GAP.to_radians() * (RING_D - RING_W) / 2.0;
+        assert!(gap_pt > 4.0 && gap_pt < 6.5, "缺口宽 {gap_pt:.1}pt");
+    }
+
+    #[test]
+    fn layout_wraps_after_five() {
+        assert_eq!(layout(4, 0), (4, 1));
+        assert_eq!(layout(5, 0), (5, 1));
+        assert_eq!(layout(8, 0), (4, 2));
+        assert_eq!(layout(8, 3), (3, 3));
+        let size = content_size(4, 0);
+        assert!((size.x - (PAD_X * 2.0 + 4.0 * CELL_W + 3.0 * CELL_GAP)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn balance_amounts_stay_short_enough_for_the_ring() {
+        assert_eq!(balance_text(&Balance { amount: 120.556, currency: "CNY".into() }), "¥121");
+        assert_eq!(balance_text(&Balance { amount: 8.5, currency: "USD".into() }), "$8.50");
+        assert_eq!(balance_text(&Balance { amount: 23_456.0, currency: "CNY".into() }), "¥2.3万");
+    }
 }

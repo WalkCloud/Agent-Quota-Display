@@ -13,7 +13,57 @@ unsafe extern "C" {
     fn CGWindowLevelForKey(key: i32) -> i32;
 }
 
+// 运行时给窗口换子类用的几个 Objective-C 运行时函数（libobjc）
+#[link(name = "objc", kind = "dylib")]
+unsafe extern "C" {
+    fn object_getClass(obj: *const AnyObject) -> *const AnyObject;
+    fn object_setClass(obj: *mut AnyObject, class: *const AnyObject) -> *const AnyObject;
+    fn objc_allocateClassPair(
+        superclass: *const AnyObject,
+        name: *const std::ffi::c_char,
+        extra_bytes: usize,
+    ) -> *mut AnyObject;
+    fn class_addMethod(
+        class: *mut AnyObject,
+        name: *mut AnyObject,
+        imp: Option<unsafe extern "C" fn(*mut AnyObject, *mut AnyObject) -> bool>,
+        types: *const std::ffi::c_char,
+    ) -> bool;
+    fn objc_registerClassPair(class: *mut AnyObject);
+}
+
 const CG_DESKTOP_ICON_WINDOW_LEVEL_KEY: i32 = 4;
+
+/// NSWindowStyleMaskNonactivatingPanel：点这个窗口不会激活本程序，
+/// 也就不会把用户正在用的窗口（终端、编辑器……）的键盘焦点抢走。
+const NS_WINDOW_STYLE_MASK_NONACTIVATING_PANEL: usize = 1 << 7;
+
+/// `canBecomeKey` 永远返回 NO。
+unsafe extern "C" fn cannot_become_key(_window: *mut AnyObject, _selector: *mut AnyObject) -> bool {
+    false
+}
+
+/// 让窗口不激活程序、也不能成为 key window。
+unsafe fn make_non_activating(window: *mut AnyObject) {
+    unsafe {
+        let style: usize = call0(window, "styleMask");
+        let _: *mut AnyObject = call(window, "setStyleMask:", style | NS_WINDOW_STYLE_MASK_NONACTIVATING_PANEL);
+
+        // 运行时建一个子类覆盖 canBecomeKey（同一个名字只能注册一次，之后复用）
+        let superclass: *const AnyObject = object_getClass(window);
+        let mut subclass: *mut AnyObject =
+            objc_allocateClassPair(superclass, c"AQDWidgetWindow".as_ptr(), 0);
+        if subclass.is_null() {
+            subclass = class("AQDWidgetWindow");
+        } else {
+            class_addMethod(subclass, sel("canBecomeKey"), Some(cannot_become_key), c"B@:".as_ptr());
+            objc_registerClassPair(subclass);
+        }
+        if !subclass.is_null() && superclass != subclass {
+            object_setClass(window, subclass);
+        }
+    }
+}
 
 unsafe fn class(name: &str) -> *mut AnyObject {
     let c = std::ffi::CString::new(name).unwrap();
@@ -81,10 +131,22 @@ pub fn apply_desktop_window_attributes() {
             let w: *mut AnyObject = call(windows, "objectAtIndex:", i);
             let visible: bool = call0(w, "isVisible");
             if visible {
+                make_non_activating(w);
                 let _: *mut AnyObject = call(w, "setLevel:", level as i64);
                 let _: *mut AnyObject = call(w, "setCollectionBehavior:", behavior);
                 let _: *mut AnyObject = call(w, "setOpaque:", false);
-                let _: *mut AnyObject = call(w, "setHasShadow:", false);
+                // 系统原生的窗口阴影：让面板看起来"浮"在壁纸上
+                let _: *mut AnyObject = call(w, "setHasShadow:", true);
+                if std::env::var_os("AQD_DEBUG_WINDOW").is_some() {
+                    let style: usize = call0(w, "styleMask");
+                    let key: bool = call0(w, "canBecomeKey");
+                    let level_now: i64 = call0(w, "level");
+                    let shadow: bool = call0(w, "hasShadow");
+                    eprintln!(
+                        "窗口 {}：styleMask={style:#b} canBecomeKey={key} level={level_now} hasShadow={shadow}",
+                        std::ffi::CStr::from_ptr(call0::<*const std::ffi::c_char>(w, "className")).to_string_lossy()
+                    );
+                }
             }
         }
     });

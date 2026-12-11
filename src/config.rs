@@ -24,13 +24,28 @@ pub fn position_path() -> PathBuf {
     data_dir().join("position.json")
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DisplayCfg {
     /// 每行几个单元格。0 = 自动（≤5 家单行，更多则每行 4 个）。
     pub columns: usize,
     /// 固定显示哪些供应商（按此顺序）。留空 = 显示所有 enabled 的供应商。
     pub show: Vec<String>,
+    /// 整体缩放（1.0 = 跟随系统）。屏幕分辨率高、觉得字小时调大，如 1.25 / 1.5。
+    pub zoom: f32,
+}
+
+impl Default for DisplayCfg {
+    fn default() -> Self {
+        Self { columns: 0, show: Vec::new(), zoom: 1.0 }
+    }
+}
+
+impl DisplayCfg {
+    /// 缩放倍数，限制在合理范围（填 0 或负数按 1.0 处理）。
+    pub fn zoom_factor(&self) -> f32 {
+        if self.zoom.is_finite() && self.zoom > 0.0 { self.zoom.clamp(0.5, 3.0) } else { 1.0 }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -194,6 +209,9 @@ pub const CONFIG_TEMPLATE: &str = r#"# Agent-Quota-Display 配置
 columns = 0
 # 固定显示哪些供应商（按此顺序），例如 ["zhipu", "codex"]；留空 = 全部启用的都显示
 show = []
+# 整体大小；1.0 = 跟随系统缩放。屏幕分辨率高、觉得字小时可以调大，例如 1.25
+zoom = 1.0
+
 
 # ── 官方 CLI 账号（不用填 Key，程序自己读 Claude Code / Codex / Antigravity 的登录）──
 
@@ -301,5 +319,19 @@ api_key = "k"
 "#;
         let cfg: Config = toml::from_str(text).unwrap();
         assert_eq!(cfg.shown_providers(), vec!["zhipu", "codex"]);
+    }
+
+    #[test]
+    fn old_config_without_new_sections_still_loads() {
+        // 老版本的 config.toml 没有 display.zoom，必须还能用
+        let text = r#"
+[display]
+columns = 0
+[zhipu]
+enabled = true
+api_key = "k"
+"#;
+        let cfg: Config = toml::from_str(text).unwrap();
+        assert!((cfg.display.zoom - 1.0).abs() < 1e-6);
     }
 }

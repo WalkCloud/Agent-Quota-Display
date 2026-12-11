@@ -133,27 +133,33 @@ pub struct ProviderUpdate {
     pub content: Content,
 }
 
-/// 查询失败。`backoff` = 值得多等一会儿（鉴权失败 / 限流）。
+/// 查询失败。
+/// - `backoff`：鉴权失败 / 限流，值得退避一阵（10 分钟）。
+/// - `transient`：网络超时、连接被重置这类临时故障——当场重试，稍后再查，不要久等。
 #[derive(Debug)]
 pub struct FetchError {
     pub msg: String,
     pub backoff: bool,
+    pub transient: bool,
 }
 
 impl FetchError {
     pub fn other(msg: impl Into<String>) -> Self {
-        Self { msg: msg.into(), backoff: false }
+        Self { msg: msg.into(), backoff: false, transient: false }
     }
 
     pub fn auth(msg: impl Into<String>) -> Self {
-        Self { msg: msg.into(), backoff: true }
+        Self { msg: msg.into(), backoff: true, transient: false }
     }
 
-    /// 带 HTTP 状态码的错误：401/403/429 触发退避。
+    /// 带 HTTP 状态码的错误：401/403/429 触发退避；408 / 5xx 是临时故障。
     pub fn http(status: u16, body_hint: &str) -> Self {
         let truncated: String = body_hint.chars().take(160).collect();
-        let auth = matches!(status, 401 | 403 | 429);
-        Self { msg: format!("HTTP {status} {truncated}"), backoff: auth }
+        Self {
+            msg: format!("HTTP {status} {truncated}"),
+            backoff: matches!(status, 401 | 403 | 429),
+            transient: status == 408 || status >= 500,
+        }
     }
 
     /// 带完整错误源链的网络错误（reqwest 的根因在 source() 里）。
@@ -164,7 +170,7 @@ impl FetchError {
             msg.push_str(&format!("（原因：{e}）"));
             src = e.source();
         }
-        Self { msg: format!("网络错误 {msg}"), backoff: true }
+        Self { msg: format!("网络错误 {msg}"), backoff: false, transient: true }
     }
 }
 

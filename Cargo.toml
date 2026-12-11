@@ -2,6 +2,12 @@
 name = "agent-quota-display"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
+description = "把 AI Coding Plan 的 5 小时 / 每周额度画成桌面双弧圆环的纯 Rust 小组件（macOS / Windows）。"
+license = "MIT"
+repository = "https://github.com/WalkCloud/Agent-Quota-Display"
+readme = "README.md"
+keywords = ["quota", "coding-plan", "desktop-widget", "egui", "macos"]
 
 [dependencies]
 chrono = "0.4.46"
