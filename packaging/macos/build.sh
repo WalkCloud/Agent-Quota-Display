@@ -12,14 +12,28 @@ NAME="Agent-Quota-Display"
 DIST="dist"
 APP="$DIST/$NAME.app"
 
-echo "==> cargo build --release"
-cargo build --release
+echo "==> cargo build --release (universal: arm64 + x86_64 when possible)"
+BIN=target/release/agent-quota-display
+if command -v rustup >/dev/null 2>&1; then
+	rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null 2>&1 || true
+	if cargo build --release --target aarch64-apple-darwin && cargo build --release --target x86_64-apple-darwin; then
+		mkdir -p target/universal
+		lipo -create -output target/universal/agent-quota-display \
+			target/aarch64-apple-darwin/release/agent-quota-display \
+			target/x86_64-apple-darwin/release/agent-quota-display
+		BIN=target/universal/agent-quota-display
+	else
+		cargo build --release
+	fi
+else
+	cargo build --release
+fi
 
 echo "==> assemble $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp packaging/macos/Info.plist "$APP/Contents/Info.plist"
-cp target/release/agent-quota-display "$APP/Contents/MacOS/agent-quota-display"
+cp "$BIN" "$APP/Contents/MacOS/agent-quota-display"
 # 替换 plist 里的版本占位为实际版本
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$APP/Contents/Info.plist"
