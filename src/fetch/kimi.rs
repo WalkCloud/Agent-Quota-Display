@@ -3,6 +3,7 @@
 //! - 旧：limits[].detail.{limit, remaining, resetTime} → 5h；usage.{…} → 周
 //! - 新：usages.{limit_5h, limit_7d, limit_month_total, limit_month_code}.{used_ratio, reset_time}
 
+use crate::i18n::tr;
 use serde_json::Value;
 
 use super::{get_json, Clients};
@@ -94,7 +95,7 @@ fn to_update(f: Option<f64>, w: Option<f64>, mt: Option<f64>, mc: Option<f64>, b
 pub async fn fetch(cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, FetchError> {
     let k = &cfg.kimi;
     if !k.has_key() {
-        return Err(FetchError::other("没有填写 Kimi API Key（config.toml 的 [kimi]）"));
+        return Err(FetchError::other(tr("没有填写 Kimi API Key（config.toml 的 [kimi]）", "No Kimi API key set (config.toml [kimi])")));
     }
     let url = format!("{}/usages", base(&k.site));
     let body = get_json(
@@ -108,7 +109,7 @@ pub async fn fetch(cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, Fe
     .await?;
     let (f, w, mt, mc) = parse_usages(&body);
     to_update(f, w, mt, mc, &body)
-        .ok_or_else(|| FetchError::other("接口返回里没有额度数据"))
+        .ok_or_else(|| FetchError::other(tr("接口返回里没有额度数据", "No quota data in response")))
 }
 
 #[cfg(test)]

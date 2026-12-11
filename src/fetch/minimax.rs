@@ -3,6 +3,7 @@
 //! 返回的是**剩余**百分比（要取反成已用）；model_remains 里只看 model_name == "general"。
 //! current_weekly_status：1 = 计量中，2 = 已用尽（照常显示），3 = 该套餐无周限额（跳过）。
 
+use crate::i18n::tr;
 use serde_json::Value;
 
 use super::{get_json, Clients};
@@ -84,7 +85,7 @@ fn to_update(five: Option<f64>, weekly: Option<f64>, r5: Option<i64>, rw: Option
 pub async fn fetch(cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, FetchError> {
     let m = &cfg.minimax;
     if !m.has_key() {
-        return Err(FetchError::other("没有填写 MiniMax API Key（config.toml 的 [minimax]）"));
+        return Err(FetchError::other(tr("没有填写 MiniMax API Key（config.toml 的 [minimax]）", "No MiniMax API key set (config.toml [minimax])")));
     }
     let url = format!("https://{}/v1/api/openplatform/coding_plan/remains", host(&m.site));
     let body = get_json(
@@ -103,10 +104,10 @@ pub async fn fetch(cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, Fe
         }
     }
     let (five, weekly) = parse_remains(&body)
-        .ok_or_else(|| FetchError::other("返回里没有 model_remains[general] 额度"))?;
+        .ok_or_else(|| FetchError::other(tr("返回里没有 model_remains[general] 额度", "No model_remains[general] quota in response")))?;
     let (r5, rw) = resets(&body);
     to_update(five, weekly, r5, rw)
-        .ok_or_else(|| FetchError::other("返回里没有额度窗口"))
+        .ok_or_else(|| FetchError::other(tr("返回里没有额度窗口", "No quota window in response")))
 }
 
 #[cfg(test)]

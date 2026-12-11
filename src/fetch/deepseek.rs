@@ -1,5 +1,6 @@
 //! DeepSeek（按量付费）：GET https://api.deepseek.com/user/balance，查钱包余额。
 
+use crate::i18n::tr;
 use super::{get_json, Clients};
 use crate::config::Config;
 use crate::model::{Balance, Content, FetchError, ProviderUpdate};
@@ -26,7 +27,7 @@ pub fn parse_balance(body: &serde_json::Value) -> Option<Balance> {
 pub async fn fetch(cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, FetchError> {
     let d = &cfg.deepseek;
     if !d.has_key() {
-        return Err(FetchError::other("没有填写 DeepSeek API Key（config.toml 的 [deepseek]）"));
+        return Err(FetchError::other(tr("没有填写 DeepSeek API Key（config.toml 的 [deepseek]）", "No DeepSeek API key set (config.toml [deepseek])")));
     }
     let body = get_json(
         &clients.http,
@@ -39,7 +40,7 @@ pub async fn fetch(cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, Fe
     .await?;
     parse_balance(&body)
         .map(|b| ProviderUpdate { plan: None, content: Content::Balance(b) })
-        .ok_or_else(|| FetchError::other("余额接口返回里没有 balance_infos"))
+        .ok_or_else(|| FetchError::other(tr("余额接口返回里没有 balance_infos", "No balance_infos in balance response")))
 }
 
 #[cfg(test)]

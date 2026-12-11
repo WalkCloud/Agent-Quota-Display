@@ -2,6 +2,7 @@
 //! OAuth 令牌，查询 chatgpt.com/backend-api/wham/usage。
 //! 只读令牌，不刷新（刷新会让 Codex 自己的令牌失效）。
 
+use crate::i18n::tr;
 use serde_json::Value;
 
 use super::{get_json, Clients};
@@ -100,7 +101,7 @@ pub async fn fetch(_cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, F
         headers.push(("ChatGPT-Account-Id", acc));
     }
     let body = get_json(&clients.http, USAGE_URL, &headers).await?;
-    parse_usage(&body).ok_or_else(|| FetchError::other("接口返回里没有 rate_limit 数据"))
+    parse_usage(&body).ok_or_else(|| FetchError::other(tr("接口返回里没有 rate_limit 数据", "No rate_limit data in response")))
 }
 
 #[cfg(test)]

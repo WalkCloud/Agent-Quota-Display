@@ -33,11 +33,13 @@ pub struct DisplayCfg {
     pub show: Vec<String>,
     /// 整体缩放（1.0 = 跟随系统）。屏幕分辨率高、觉得字小时调大，如 1.25 / 1.5。
     pub zoom: f32,
+    /// 主题：auto = 随时间（6:00–18:00 白天，其余黑夜）；dark / light 强制。
+    pub theme: String,
 }
 
 impl Default for DisplayCfg {
     fn default() -> Self {
-        Self { columns: 0, show: Vec::new(), zoom: 1.0 }
+        Self { columns: 0, show: Vec::new(), zoom: 1.0, theme: "auto".to_string() }
     }
 }
 
@@ -217,6 +219,8 @@ columns = 0
 show = []
 # 整体大小；1.0 = 跟随系统缩放。屏幕分辨率高、觉得字小时可以调大，例如 1.25
 zoom = 1.0
+# 主题：auto = 随时间切换白天/黑夜（6:00–18:00 白天）；dark / light 强制
+theme = "auto"
 
 
 # ── 官方 CLI 账号（不用填 Key，程序自己读 Claude Code / Codex / Antigravity 的登录）──

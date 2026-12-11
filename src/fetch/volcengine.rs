@@ -6,6 +6,7 @@
 //! 签名是火山 SigV4 变体（与 AWS 的三点差异：算法串不带 AWS4 前缀、scope 以 /request
 //! 结尾、kDate = HMAC(SK, date) 不带前缀）。
 
+use crate::i18n::tr;
 use hmac::{Hmac, KeyInit, Mac};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -222,7 +223,7 @@ pub async fn fetch(cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, Fe
     let sk = v.secret_access_key.trim();
     if ak.is_empty() || sk.is_empty() {
         return Err(FetchError::other(
-            "火山方舟需要控制台的 AccessKey ID + Secret（config.toml 的 [volcengine]），不是推理 API Key",
+            tr("火山方舟需要控制台的 AccessKey ID + Secret（config.toml 的 [volcengine]），不是推理 API Key", "Volcengine Ark needs the console AccessKey ID + Secret (config.toml [volcengine]), not an inference API key"),
         ));
     }
 
@@ -261,10 +262,10 @@ pub async fn fetch(cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, Fe
     }
     match parse_coding_plan(&plan) {
         Some(tiers) if !tiers.is_empty() => {
-            to_update(tiers).ok_or_else(|| FetchError::other("Coding Plan 返回里没有可用窗口"))
+            to_update(tiers).ok_or_else(|| FetchError::other(tr("Coding Plan 返回里没有可用窗口", "No usable window in Coding Plan response")))
         }
         _ => Err(FetchError::other(
-            "签名正确但没有找到生效的订阅（Agent Plan 与 Coding Plan 都没有额度窗口）",
+            tr("签名正确但没有找到生效的订阅（Agent Plan 与 Coding Plan 都没有额度窗口）", "Signature valid but no active subscription found (neither Agent Plan nor Coding Plan has quota windows)"),
         )),
     }
 }

@@ -11,6 +11,7 @@ use crate::model::{Content, ProviderSnapshot, WindowQuota, KEY_FIVE_HOUR, KEY_WE
 use crate::util::{clock_hm, countdown, reset_clock};
 use super::cell::{provider_color, provider_name};
 use super::fonts;
+use crate::i18n::{tr, window_label};
 use super::theme::{self, Pen, LOW, LOW_RED};
 
 const CARD_W: f32 = 252.0;
@@ -51,13 +52,13 @@ fn build(pen: &Pen, s: &ProviderSnapshot, now: i64) -> Vec<Item> {
                 items.push(Item::Window { label: title, remaining: w.remaining_pct(now), resets_at: w.resets_at, color });
             };
             if let Some(w) = s.window(KEY_FIVE_HOUR) {
-                push("5 小时额度".to_string(), w);
+                push(tr("5 小时额度", "5-hour limit").to_string(), w);
             }
             if let Some(w) = s.window(KEY_WEEKLY) {
-                push("每周额度".to_string(), w);
+                push(tr("每周额度", "Weekly limit").to_string(), w);
             }
             for w in s.extra_windows() {
-                push(w.label.clone(), w);
+                push(window_label(&w.label), w);
             }
         }
         Content::Windows { .. } => items.push(Item::Empty),
@@ -77,7 +78,9 @@ fn build(pen: &Pen, s: &ProviderSnapshot, now: i64) -> Vec<Item> {
 
 /// "5 分钟" / "90 秒"。
 fn cadence(seconds: u64) -> String {
-    if seconds >= 60 && seconds.is_multiple_of(60) { format!("{} 分钟", seconds / 60) } else { format!("{seconds} 秒") }
+    let n = if seconds >= 60 && seconds.is_multiple_of(60) { seconds / 60 } else { seconds };
+    let unit = if seconds >= 60 && seconds.is_multiple_of(60) { tr("分钟", "min") } else { tr("秒", "s") };
+    format!("{n} {unit}")
 }
 
 fn with_thousands(amount: f64) -> String {
@@ -142,12 +145,12 @@ pub fn show(pen: &Pen, pos: Pos2, s: &ProviderSnapshot, now: i64, alpha: f32) {
             Item::Header => {
                 let cy = y + 9.0;
                 pen.circle(Pos2::new(left + 3.0, cy), 3.0, brand);
-                pen.text(Pos2::new(left + 12.0, cy), Align2::LEFT_CENTER, provider_name(&s.provider), fonts::semibold(12.5), theme::white(0.95));
+                pen.text(Pos2::new(left + 12.0, cy), Align2::LEFT_CENTER, provider_name(&s.provider), fonts::semibold(12.5), theme::ink(0.95));
                 if let Some(plan) = &s.plan {
                     let font = fonts::semibold(10.0);
                     let w = pen.text_width(plan, font.clone());
                     let pill = Rect::from_min_size(Pos2::new(right - w - 16.0, cy - 9.0), Vec2::new(w + 16.0, 18.0));
-                    pen.rounded(pill, 9.0, theme::rgba(brand.r(), brand.g(), brand.b(), 0.16));
+                    pen.rounded(pill, 9.0, theme::pill_bg(brand));
                     pen.text(Pos2::new(pill.center().x, cy), Align2::CENTER_CENTER, plan, font, theme::mix(brand, Color32::WHITE, 0.30));
                 }
             }
@@ -155,68 +158,71 @@ pub fn show(pen: &Pen, pos: Pos2, s: &ProviderSnapshot, now: i64, alpha: f32) {
                 let low = *remaining <= LOW;
                 let accent = if low { LOW_RED } else { *color };
                 // 标题行：窗口名 …… 剩余 xx%
-                pen.text(Pos2::new(left, y + 8.0), Align2::LEFT_CENTER, label, fonts::regular(10.5), theme::white(0.56));
+                pen.text(Pos2::new(left, y + 8.0), Align2::LEFT_CENTER, label, fonts::regular(10.5), theme::ink(0.56));
                 let number = format!("{}%", remaining.round() as i32);
                 let number_font = fonts::semibold(13.0);
                 let number_w = pen.text_width(&number, number_font.clone());
-                pen.text(Pos2::new(right, y + 8.0), Align2::RIGHT_CENTER, number, number_font, if low { LOW_RED } else { theme::white(0.95) });
+                pen.text(Pos2::new(right, y + 8.0), Align2::RIGHT_CENTER, number, number_font, if low { LOW_RED } else { theme::ink(0.95) });
                 pen.text(
                     Pos2::new(right - number_w - 4.0, y + 8.0),
                     Align2::RIGHT_CENTER,
-                    "剩余",
+                    tr("剩余", "left"),
                     fonts::regular(10.0),
-                    theme::white(0.40),
+                    theme::ink(0.40),
                 );
                 // 进度条
                 let track = Rect::from_min_size(Pos2::new(left, y + 22.0), Vec2::new(inner.width(), 4.0));
-                pen.rounded(track, 2.0, if low { theme::rgba(LOW_RED.r(), LOW_RED.g(), LOW_RED.b(), 0.16) } else { theme::white(0.07) });
+                pen.rounded(track, 2.0, if low { theme::rgba(LOW_RED.r(), LOW_RED.g(), LOW_RED.b(), 0.16) } else { theme::ink(0.07) });
                 let w = inner.width() * (remaining.clamp(0.0, 100.0) / 100.0) as f32;
                 if w > 2.0 {
                     theme::bar_gradient(&pen, Rect::from_min_size(track.min, Vec2::new(w, 4.0)), 2.0, theme::mix(accent, Color32::BLACK, 0.10), theme::mix(accent, Color32::WHITE, 0.30));
                 }
                 // 几点刷新 · 还有很久
                 let (main, rest) = match resets_at {
-                    None if *remaining >= 99.5 => ("额度是满的，开始使用后开始计时".to_string(), String::new()),
-                    Some(t) if *t <= now => ("已重置".to_string(), " · 下次查询会更新".to_string()),
+                    None if *remaining >= 99.5 => (tr("额度是满的，开始使用后开始计时", "Full; timer starts on first use").to_string(), String::new()),
+                    Some(t) if *t <= now => (tr("已重置", "Reset").to_string(), tr(" · 下次查询会更新", " · updates on next read").to_string()),
                     Some(t) => (
-                        format!("{} 刷新", reset_clock(Some(*t), now, true)),
-                        format!(" · 还有 {}", countdown(Some(*t), now, true)),
+                        format!("{} {}", reset_clock(Some(*t), now, true), tr("刷新", "resets")),
+                        format!(" · {} {}", tr("还有", "in"), countdown(Some(*t), now, true)),
                     ),
-                    None => ("接口没有返回重置时间".to_string(), String::new()),
+                    None => (tr("接口没有返回重置时间", "No reset time reported").to_string(), String::new()),
                 };
                 let font = fonts::regular(10.0);
                 let w = pen.text_width(&main, font.clone());
-                pen.text(Pos2::new(left, y + 37.0), Align2::LEFT_CENTER, main, font.clone(), theme::white(0.50));
+                pen.text(Pos2::new(left, y + 37.0), Align2::LEFT_CENTER, main, font.clone(), theme::ink(0.50));
                 if !rest.is_empty() {
-                    pen.text(Pos2::new(left + w, y + 37.0), Align2::LEFT_CENTER, rest, font, theme::white(0.34));
+                    pen.text(Pos2::new(left + w, y + 37.0), Align2::LEFT_CENTER, rest, font, theme::ink(0.34));
                 }
             }
             Item::Balance { amount } => {
-                pen.text(Pos2::new(left, y + 13.0), Align2::LEFT_CENTER, "账户余额", fonts::regular(10.5), theme::white(0.56));
-                pen.text(Pos2::new(right, y + 13.0), Align2::RIGHT_CENTER, amount, fonts::semibold(13.0), theme::white(0.95));
+                pen.text(Pos2::new(left, y + 13.0), Align2::LEFT_CENTER, tr("账户余额", "Balance"), fonts::regular(10.5), theme::ink(0.56));
+                pen.text(Pos2::new(right, y + 13.0), Align2::RIGHT_CENTER, amount, fonts::semibold(13.0), theme::ink(0.95));
             }
             Item::Empty => {
-                pen.text(Pos2::new(left, y + 10.0), Align2::LEFT_CENTER, "还没有拿到数据", fonts::regular(10.5), theme::white(0.50));
+                pen.text(Pos2::new(left, y + 10.0), Align2::LEFT_CENTER, tr("还没有拿到数据", "No data yet"), fonts::regular(10.5), theme::ink(0.50));
             }
             Item::Error(galley) => {
                 let box_h = galley.rect.height() + 14.0;
-                pen.rounded(Rect::from_min_size(Pos2::new(left, y + 4.0), Vec2::new(inner.width(), box_h)), 8.0, theme::rgba(255, 69, 59, 0.10));
+                pen.rounded(Rect::from_min_size(Pos2::new(left, y + 4.0), Vec2::new(inner.width(), box_h)), 8.0, theme::error_bg());
                 pen.circle(Pos2::new(left + 8.0, y + 4.0 + box_h / 2.0), 2.5, LOW_RED);
                 pen.painter.galley(Pos2::new(left + 17.0, y + 4.0 + 7.0), galley.clone(), theme::fade(LOW_RED, alpha));
             }
             Item::Footer { updated, interval } => {
                 let left_text = match updated {
-                    Some(t) => format!("更新于 {}", clock_hm(*t)),
-                    None => "还没有成功查询过".to_string(),
+                    Some(t) => format!("{} {}", tr("更新于", "Updated"), clock_hm(*t)),
+                    None => tr("还没有成功查询过", "No successful read yet").to_string(),
                 };
                 let cy = y + 13.0;
-                pen.text(Pos2::new(left, cy), Align2::LEFT_CENTER, left_text, fonts::regular(10.0), theme::white(0.34));
+                pen.text(Pos2::new(left, cy), Align2::LEFT_CENTER, left_text, fonts::regular(10.0), theme::ink(0.34));
                 pen.text(
                     Pos2::new(right, cy),
                     Align2::RIGHT_CENTER,
-                    format!("每 {} 自动刷新", cadence(*interval)),
+                    match crate::i18n::lang() {
+                        crate::i18n::Lang::Zh => format!("每 {} 自动刷新", cadence(*interval)),
+                        crate::i18n::Lang::En => format!("refreshes every {}", cadence(*interval)),
+                    },
                     fonts::regular(10.0),
-                    theme::white(0.28),
+                    theme::ink(0.28),
                 );
             }
         }

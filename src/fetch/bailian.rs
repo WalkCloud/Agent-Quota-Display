@@ -9,6 +9,7 @@
 //! 接口无公开文档，字段按官方客户端的读法解析；RAM 子账号需要主账号额外授权
 //! （modelstudio:GenerateCLIAccessToken 等），否则会在第一步被拒。
 
+use crate::i18n::tr;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -112,14 +113,12 @@ async fn mint_token(client: &reqwest::Client, ak: &str, sk: &str, mint_host: &st
     let message = body.get("Message").and_then(|v| v.as_str()).unwrap_or("");
     let denied_action = body.pointer("/AccessDeniedDetail/AuthAction").and_then(|v| v.as_str()).unwrap_or("");
     if code == "NoPermission" || code.starts_with("Forbidden.RAM") || !denied_action.is_empty() {
-        return Err(FetchError::auth(format!(
-            "百炼：AccessKey 有效但 RAM 未授权 {denied_action}。需主账号授予 modelstudio:GenerateCLIAccessToken 及 Token Plan 只读权限，或改用主账号 AccessKey"
-        )));
+        return Err(FetchError::auth(tr("百炼：AccessKey 有效但 RAM 未授权。需主账号授予 modelstudio:GenerateCLIAccessToken 及 Token Plan 只读权限，或改用主账号 AccessKey", "Bailian: AccessKey valid but RAM not authorised. The root account must grant modelstudio:GenerateCLIAccessToken and Token Plan read access, or use the root account AccessKey")));
     }
     if matches!(code, "InvalidAccessKeyId" | "InvalidAccessKeySecret" | "SignatureDoesNotMatch" | "Forbidden.AccessKeyDisabled") {
-        return Err(FetchError::auth(format!("百炼：{code} {message}。检查 config.toml [bailian] 的 AccessKey ID / Secret")));
+        return Err(FetchError::auth(format!("{}{code} {message}", tr("百炼：", "Bailian: "))));
     }
-    Err(FetchError::other(format!("百炼换 token 失败：HTTP {status} {code} {message}")))
+    Err(FetchError::other(format!("{}HTTP {status} {code} {message}", tr("百炼换 token 失败：", "Bailian token mint failed: "))))
 }
 
 /// 带 token 问控制台网关，返回业务数据（剥掉外层信封）。
@@ -144,18 +143,18 @@ async fn ask_usage(client: &reqwest::Client, token: &str, gateway: &str, action:
     if !status.is_success() {
         return Err(FetchError::http(status.as_u16(), &text));
     }
-    let body: Value = serde_json::from_str(&text).map_err(|e| FetchError::other(format!("百炼返回不是 JSON：{e}")))?;
+    let body: Value = serde_json::from_str(&text).map_err(|e| FetchError::other(format!("{}{e}", tr("百炼返回不是 JSON：", "Bailian response is not JSON: "))))?;
     let data = body.get("data").cloned().unwrap_or(Value::Null);
     if data.get("success").and_then(|v| v.as_bool()) == Some(false) {
         let code = data.get("errorCode").and_then(|v| v.as_str()).unwrap_or("");
         if code.contains("NotLogined") {
-            return Err(FetchError::auth("百炼控制台返回 NotLogined：该 AccessKey 无法读个人版 Token Plan，检查账号与授权"));
+            return Err(FetchError::auth(tr("百炼控制台返回 NotLogined：该 AccessKey 无法读个人版 Token Plan，检查账号与授权", "Bailian console returned NotLogined: this AccessKey cannot read the personal Token Plan; check account and grants")));
         }
         if code.contains("NotAuthorised") || code.contains("NotAuthorized") {
-            return Err(FetchError::auth(format!("百炼：{code}。RAM 子账号需主账号授予 Token Plan 相关权限")));
+            return Err(FetchError::auth(format!("{}{code}", tr("百炼：RAM 子账号需主账号授予 Token Plan 相关权限：", "Bailian: RAM sub-account needs Token Plan grants from the root account: "))));
         }
         let msg = data.get("errorMsg").and_then(|v| v.as_str()).unwrap_or("");
-        return Err(FetchError::other(format!("百炼：{code} {msg}")));
+        return Err(FetchError::other(format!("{}{code} {msg}", tr("百炼：", "Bailian: "))));
     }
     // 业务数据可能包在一到两层 {data:{...}} 里
     let mut node = data.get("DataV2").cloned().unwrap_or(Value::Null);
@@ -247,10 +246,10 @@ pub async fn fetch(cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, Fe
     let ak = b.access_key_id.trim();
     let sk = b.secret_access_key.trim();
     if ak.is_empty() || sk.is_empty() {
-        return Err(FetchError::other("没有填写百炼 AccessKey（config.toml 的 [bailian]）"));
+        return Err(FetchError::other(tr("没有填写百炼 AccessKey（config.toml 的 [bailian]）", "No Bailian AccessKey set (config.toml [bailian])")));
     }
     let region = if b.region.trim().is_empty() { "cn-beijing" } else { b.region.trim() };
-    let (mint_host, gateway, action) = site(region).ok_or_else(|| FetchError::other(format!("百炼不支持的区域 {region}")))?;
+    let (mint_host, gateway, action) = site(region).ok_or_else(|| FetchError::other(format!("{}{region}", tr("百炼不支持的区域：", "Unsupported Bailian region: "))))?;
 
     let cache_key = format!("{ak} {region}");
     // 缓存 token；过期或没有就重换
@@ -276,7 +275,7 @@ pub async fn fetch(cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, Fe
     };
     let windows = parse_windows(&raw);
     if windows.is_empty() {
-        return Err(FetchError::other("百炼控制台没有返回任何额度窗口（可能是不限量或非个人版 Token Plan）"));
+        return Err(FetchError::other(tr("百炼控制台没有返回任何额度窗口（可能是不限量或非个人版 Token Plan）", "Bailian console returned no quota window (plan may be unlimited or not a personal Token Plan)")));
     }
     Ok(ProviderUpdate { plan: Some("Token Plan".to_string()), content: Content::Windows { windows } })
 }

@@ -13,12 +13,15 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use chrono::Timelike;
+
 use egui::{Context, Id, Pos2, Rect, Response, Sense, Vec2, ViewportCommand};
 
 use crate::config::{config_path, Config};
 use crate::fetch::Bus;
 use crate::model::{now as unix_now, ProviderSnapshot};
 use crate::store::Position;
+use crate::i18n::tr;
 use crate::ui::{cell, detail, fonts, theme};
 
 const RADIUS: f32 = 18.0;
@@ -101,6 +104,7 @@ pub struct App {
     drag_origin: Option<(Pos2, Pos2)>,
     moved_by_drag: bool,
     menu_open: bool,
+    last_mode: Option<theme::Mode>,
     /// 明细卡正在显示的那一格（面板坐标）和它的快照；淡出结束后清掉。
     card: Option<(Rect, ProviderSnapshot)>,
 }
@@ -123,6 +127,7 @@ impl App {
             drag_origin: None,
             moved_by_drag: false,
             menu_open: false,
+            last_mode: None,
             card: None,
         }
     }
@@ -137,9 +142,22 @@ impl eframe::App for App {
             self.configured = true;
             // 窗口的平台属性（贴在桌面层、点它不抢焦点、没有 Dock 图标）只需要设置一次
             crate::platform::apply_desktop_window_attributes();
-            configure_style(&ctx);
         }
         self.apply_zoom(&ctx, config.display.zoom_factor());
+
+        // 主题随时间（或配置强制）；变了就重设右键菜单样式
+        let hour = chrono::Local::now().hour();
+        let theme_cfg = std::env::var("AQD_THEME").unwrap_or_else(|_| config.display.theme.clone());
+        let mode = match theme_cfg.trim() {
+            "dark" => theme::Mode::Dark,
+            "light" => theme::Mode::Light,
+            _ => theme::mode_for_hour(hour),
+        };
+        theme::set_mode(mode);
+        if self.last_mode != Some(mode) {
+            self.last_mode = Some(mode);
+            configure_style(&ctx);
+        }
 
         let now = unix_now();
         let ids = config.shown_providers();
@@ -232,21 +250,21 @@ impl eframe::App for App {
         }
 
         surface.context_menu(|ui| {
-            if ui.button("立即刷新").clicked() {
+            if ui.button(tr("立即刷新", "Refresh now")).clicked() {
                 self.bus.force_all();
                 ui.close();
             }
             ui.separator();
-            if ui.button("编辑配置").clicked() {
+            if ui.button(tr("编辑配置", "Edit config")).clicked() {
                 let _ = std::fs::create_dir_all(crate::config::data_dir());
                 let _ = open::that(config_path());
                 ui.close();
             }
-            if ui.button("打开数据目录").clicked() {
+            if ui.button(tr("打开数据目录", "Open data folder")).clicked() {
                 crate::store::open_data_dir();
                 ui.close();
             }
-            if ui.button("退出小组件").clicked() {
+            if ui.button(tr("退出小组件", "Quit widget")).clicked() {
                 ui.ctx().send_viewport_cmd(ViewportCommand::Close);
             }
         });
@@ -263,12 +281,12 @@ impl eframe::App for App {
         // 提示文字（配置有误 / 一家都没启用时画在面板里）
         if !self.config_error.is_empty() || ids.is_empty() {
             let text = match self.config_error.lines().next().filter(|s| !s.is_empty()) {
-                Some(first) => format!("{first}\n右键 → 编辑配置"),
-                None => "还没有启用任何供应商\n右键 → 编辑配置，填好 Key 就会显示".to_string(),
+                Some(first) => format!("{first}\n{}", tr("右键 → 编辑配置", "right-click → Edit config")),
+                None => tr("还没有启用任何供应商\n右键 → 编辑配置，填好 Key 就会显示", "No providers enabled yet\nright-click → Edit config and add keys").to_string(),
             };
-            let galley = pen.layout(&text, fonts::regular(10.5), theme::white(0.62), (panel.width() - 20.0).max(40.0));
+            let galley = pen.layout(&text, fonts::regular(10.5), theme::ink(0.62), (panel.width() - 20.0).max(40.0));
             let pos = panel.center() - galley.rect.size() / 2.0;
-            pen.painter.galley(pos, galley, theme::white(0.62));
+            pen.painter.galley(pos, galley, theme::ink(0.62));
         }
 
         // 刷新时间每秒走一格；悬停卡 / 菜单开着时也跟着动
@@ -365,8 +383,8 @@ fn configure_style(ctx: &Context) {
     ctx.global_style_mut(|style| {
         style.text_styles.insert(egui::TextStyle::Body, fonts::regular(12.0));
         style.text_styles.insert(egui::TextStyle::Button, fonts::regular(12.0));
-        style.visuals.window_fill = theme::rgba(32, 32, 38, 0.97);
-        style.visuals.window_stroke = egui::Stroke::new(0.75, theme::white(0.10));
+        style.visuals.window_fill = theme::menu_fill();
+        style.visuals.window_stroke = egui::Stroke::new(0.75, theme::ink(0.10));
         style.visuals.window_corner_radius = egui::epaint::CornerRadius::same(10);
         style.visuals.menu_corner_radius = egui::epaint::CornerRadius::same(10);
         style.visuals.window_shadow = egui::epaint::Shadow {
@@ -380,12 +398,12 @@ fn configure_style(ctx: &Context) {
         style.spacing.menu_margin = egui::Margin::same(6);
         style.visuals.widgets.inactive.bg_fill = egui::Color32::TRANSPARENT;
         style.visuals.widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
-        style.visuals.widgets.hovered.bg_fill = theme::white(0.10);
-        style.visuals.widgets.hovered.weak_bg_fill = theme::white(0.07);
-        style.visuals.widgets.active.bg_fill = theme::white(0.10);
-        style.visuals.widgets.active.weak_bg_fill = theme::white(0.07);
-        style.visuals.widgets.inactive.fg_stroke.color = theme::white(0.88);
-        style.visuals.widgets.hovered.fg_stroke.color = theme::white(0.97);
-        style.visuals.widgets.active.fg_stroke.color = theme::white(0.97);
+        style.visuals.widgets.hovered.bg_fill = theme::ink(0.10);
+        style.visuals.widgets.hovered.weak_bg_fill = theme::ink(0.07);
+        style.visuals.widgets.active.bg_fill = theme::ink(0.10);
+        style.visuals.widgets.active.weak_bg_fill = theme::ink(0.07);
+        style.visuals.widgets.inactive.fg_stroke.color = theme::ink(0.88);
+        style.visuals.widgets.hovered.fg_stroke.color = theme::ink(0.97);
+        style.visuals.widgets.active.fg_stroke.color = theme::ink(0.97);
     });
 }

@@ -5,6 +5,7 @@
 
 mod config;
 mod fetch;
+mod i18n;
 mod model;
 mod platform;
 mod store;
@@ -22,6 +23,7 @@ use store::QuotaCache;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() {
+    i18n::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
         Some("--version") | Some("-V") => {

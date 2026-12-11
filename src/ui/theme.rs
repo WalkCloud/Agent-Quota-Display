@@ -10,6 +10,70 @@ use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
 /// 剩余 ≤ 20% 算告急。
 pub const LOW: f64 = crate::model::LOW_REMAINING_PCT;
+
+/// 白天 / 黑夜主题。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    Dark,
+    Light,
+}
+
+static MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn set_mode(m: Mode) {
+    MODE.store(matches!(m, Mode::Light) as u8, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn mode() -> Mode {
+    if MODE.load(std::sync::atomic::Ordering::Relaxed) == 1 { Mode::Light } else { Mode::Dark }
+}
+
+/// 按当地小时自动切换：6:00–18:00 白天，其余黑夜。
+pub fn mode_for_hour(hour: u32) -> Mode {
+    if (6..18).contains(&hour) { Mode::Light } else { Mode::Dark }
+}
+
+/// 中性色（文字 / 轨道 / 描边）：黑夜用白、白天用黑，随主题翻转。
+pub fn ink(a: f32) -> Color32 {
+    match mode() {
+        Mode::Dark => white(a),
+        Mode::Light => rgba(0, 0, 0, a),
+    }
+}
+
+/// 面板 / 卡片底的上下渐变色。
+fn surface() -> (Color32, Color32) {
+    match mode() {
+        Mode::Dark => (rgba(40, 40, 46, 0.90), rgba(16, 16, 20, 0.94)),
+        Mode::Light => (rgba(252, 252, 254, 0.93), rgba(238, 238, 243, 0.95)),
+    }
+}
+
+/// 角标外圈（把角标和弧隔开的底色）。
+pub fn badge_ring() -> Color32 {
+    match mode() {
+        Mode::Dark => rgba(22, 22, 26, 0.96),
+        Mode::Light => rgba(248, 248, 251, 0.96),
+    }
+}
+
+/// 错误提示块底色。
+pub fn error_bg() -> Color32 {
+    rgba(255, 69, 59, if matches!(mode(), Mode::Dark) { 0.10 } else { 0.12 })
+}
+
+/// 档位小胶囊底色（品牌色淡化）。
+pub fn pill_bg(brand: Color32) -> Color32 {
+    rgba(brand.r(), brand.g(), brand.b(), if matches!(mode(), Mode::Dark) { 0.16 } else { 0.14 })
+}
+
+/// 右键菜单底。
+pub fn menu_fill() -> Color32 {
+    match mode() {
+        Mode::Dark => rgba(32, 32, 38, 0.97),
+        Mode::Light => rgba(250, 250, 252, 0.98),
+    }
+}
 pub const LOW_RED: Color32 = Color32::from_rgb(255, 69, 59);
 /// 上次查询失败、显示的是旧数据。
 pub const WARN: Color32 = Color32::from_rgb(255, 159, 10);
@@ -210,19 +274,21 @@ pub fn bar_gradient(pen: &Pen, rect: Rect, radius: f32, from: Color32, to: Color
 /// 用变淡后的画笔来画，整块面板就会跟着淡入淡出。
 pub fn panel(pen: &Pen, rect: Rect, radius: f32) {
     let alpha = pen.alpha();
-    rounded_gradient(pen, rect, radius, fade(rgba(40, 40, 46, 0.90), alpha), fade(rgba(16, 16, 20, 0.94), alpha));
+    let (top_c, bottom_c) = surface();
+    rounded_gradient(pen, rect, radius, fade(top_c, alpha), fade(bottom_c, alpha));
 
     let outline = rounded_outline(rect, radius, 12);
     let points: Vec<Pos2> = outline.iter().map(|(p, _)| *p).collect();
     let hairline = 0.75f32.max(pen.px());
-    pen.polyline(points.clone(), Stroke::new(hairline, white(0.09)), true);
+    pen.polyline(points.clone(), Stroke::new(hairline, ink(0.10)), true);
 
     // 顶边高光：左上圆角的后半段 → 上边 → 右上圆角的前半段
     let quarter = outline.len() / 4;
     let half = quarter / 2;
     let mut top: Vec<Pos2> = points[quarter * 3 + half..].to_vec();
     top.extend_from_slice(&points[..half + 1]);
-    pen.polyline(top, Stroke::new(hairline, white(0.16)), false);
+    let highlight = if matches!(mode(), Mode::Dark) { white(0.16) } else { white(0.85) };
+    pen.polyline(top, Stroke::new(hairline, highlight), false);
 }
 
 // ───────────────────────── 圆弧 ─────────────────────────

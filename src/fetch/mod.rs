@@ -16,6 +16,7 @@ pub mod minimax;
 pub mod volcengine;
 pub mod zhipu;
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -174,7 +175,7 @@ pub async fn fetch_with_retry(
             Err(e) => return Err(e),
         }
     }
-    Err(last.unwrap_or_else(|| FetchError::other("未知错误")))
+    Err(last.unwrap_or_else(|| FetchError::other(tr("未知错误", "Unknown error"))))
 }
 
 /// 并发查完这一批到期的供应商，结果按传入顺序返回。

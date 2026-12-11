@@ -5,6 +5,7 @@
 //! 只有 mcpOAuth 的钥匙串条目会被跳过（比如只在 Claude 桌面应用里登录过 MCP 的机器）。
 //! 程序只读令牌，不刷新、不落盘。
 
+use crate::i18n::tr;
 use serde_json::Value;
 
 use super::{get_json, Clients};
@@ -73,7 +74,7 @@ fn access_token() -> Result<String, FetchError> {
     if let Some(t) = token_from_file() {
         return Ok(t);
     }
-    Err(FetchError::other("未检测到 Claude Code CLI 登录（钥匙串里没有 Claude Code-credentials，或只有桌面应用写的 mcpOAuth）。在终端运行一次 claude 并登录即可"))
+    Err(FetchError::other(tr("未检测到 Claude Code CLI 登录（钥匙串里没有 Claude Code-credentials，或只有桌面应用写的 mcpOAuth）。在终端运行一次 claude 并登录即可", "No Claude Code CLI login found (keychain lacks Claude Code-credentials, or only the desktop app mcpOAuth). Run `claude` in a terminal and sign in once.")))
 }
 
 /// 解析 /api/oauth/usage 返回（纯函数，测试用）。
@@ -166,7 +167,7 @@ pub async fn fetch(_cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, F
         ],
     )
     .await?;
-    parse_usage(&body).ok_or_else(|| FetchError::other("接口返回里没有额度数据"))
+    parse_usage(&body).ok_or_else(|| FetchError::other(tr("接口返回里没有额度数据", "No quota data in response")))
 }
 
 /// 调试输出用（--debug 模式）。

@@ -174,7 +174,7 @@ impl FetchError {
             msg.push_str(&format!("（原因：{e}）"));
             src = e.source();
         }
-        Self { msg: format!("网络错误 {msg}"), backoff: false, transient: true }
+        Self { msg: format!("{} {msg}", crate::i18n::tr("网络错误", "Network error")), backoff: false, transient: true }
     }
 }
 

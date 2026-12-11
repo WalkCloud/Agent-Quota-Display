@@ -7,6 +7,7 @@
 //! 3. 进程命令行参数（macOS：pgrep 扫 agy / language_server）；
 //! 4. 进程正在监听的端口（macOS 用 lsof，Windows 用 netstat）。
 
+use crate::i18n::tr;
 use std::sync::Mutex;
 
 use serde_json::Value;
@@ -282,7 +283,7 @@ async fn try_conn(
     conn: &GeminiConn,
 ) -> Result<serde_json::Value, FetchError> {
     if !conn_url(conn).contains("127.0.0.1") {
-        return Err(FetchError::other("只允许连接 127.0.0.1"));
+        return Err(FetchError::other(tr("只允许连接 127.0.0.1", "Only 127.0.0.1 connections are allowed")));
     }
     let resp = clients
         .local
@@ -296,7 +297,7 @@ async fn try_conn(
         .map_err(|e| FetchError::network(&e))?;
     let status = resp.status();
     if !status.is_success() {
-        return Err(FetchError::other(format!("本地服务 HTTP {status}")));
+        return Err(FetchError::other(format!("{}{status}", tr("本地服务 HTTP", "Local service HTTP"))));
     }
     let text = resp.text().await.map_err(|e| FetchError::other(format!("本地服务返回异常：{e}")))?;
     serde_json::from_str(&text).map_err(|e| FetchError::other(format!("本地服务返回不是 JSON：{e}")))
@@ -359,12 +360,12 @@ pub async fn fetch(
                 }
                 *cached.lock().unwrap() = Some(conn);
                 return to_update(five, weekly)
-                    .ok_or_else(|| FetchError::other("本地服务返回的桶为空"));
+                    .ok_or_else(|| FetchError::other(tr("本地服务返回的桶为空", "Local service returned empty buckets")));
             }
         }
     }
     Err(FetchError::other(
-        "没有找到 Antigravity 本地服务（需要 Antigravity 应用开着并已登录）",
+        tr("没有找到 Antigravity 本地服务（需要 Antigravity 应用开着并已登录）", "Antigravity local service not found (the Antigravity app must be running and signed in)"),
     ))
 }
 

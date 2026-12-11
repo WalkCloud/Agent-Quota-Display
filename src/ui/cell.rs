@@ -16,10 +16,17 @@ use egui::{Align2, Color32, Pos2, Rect, Vec2};
 use crate::model::{Balance, Content, ProviderSnapshot, KEY_FIVE_HOUR, KEY_MONTHLY, KEY_WEEKLY};
 use crate::util::reset_clock;
 use super::fonts;
+use crate::i18n::{tr, window_label};
 use super::theme::{self, Pen, LOW, LOW_RED, WARN};
 
 /// 单元格与面板的内边距。
-pub const CELL_W: f32 = 104.0;
+/// 单元格宽度随语言：英文的时间串（Tomorrow 02:51）比中文宽，需要更宽的格子。
+pub fn cell_w() -> f32 {
+    match crate::i18n::lang() {
+        crate::i18n::Lang::Zh => 104.0,
+        crate::i18n::Lang::En => 132.0,
+    }
+}
 pub const CELL_H: f32 = 104.0;
 pub const CELL_GAP: f32 = 4.0;
 pub const ROW_GAP: f32 = 4.0;
@@ -76,10 +83,10 @@ pub fn provider_name(id: &str) -> &'static str {
         "zhipu" => "GLM",
         "kimi" => "Kimi",
         "minimax" => "MiniMax",
-        "volcengine" => "方舟",
-        "bailian" => "百炼",
+        "volcengine" => tr("方舟", "Ark"),
+        "bailian" => tr("百炼", "Bailian"),
         "deepseek" => "DeepSeek",
-        _ => "未知",
+        _ => tr("未知", "Unknown"),
     }
 }
 
@@ -92,7 +99,7 @@ fn remaining_of(snapshot: &ProviderSnapshot, key: &str, now: i64) -> Option<f64>
 fn arc_fill(pen: &Pen, center: Pos2, sector: (f32, f32), remaining: Option<f64>, color: Color32) {
     let radius = (RING_D - RING_W) / 2.0;
     let low = remaining.is_some_and(|r| r <= LOW);
-    let track = if low { theme::rgba(LOW_RED.r(), LOW_RED.g(), LOW_RED.b(), 0.17) } else { theme::white(0.075) };
+    let track = if low { theme::rgba(LOW_RED.r(), LOW_RED.g(), LOW_RED.b(), 0.17) } else { theme::ink(0.075) };
     theme::arc_band(pen, center, radius, RING_W, sector.0, sector.1, track, track);
 
     let Some(remaining) = remaining else { return };
@@ -110,7 +117,7 @@ fn arc_fill(pen: &Pen, center: Pos2, sector: (f32, f32), remaining: Option<f64>,
 /// 环心的大字：最长周期的剩余（月 → 周 → 5h），比一眼即逝的 5h 更有参考价值；
 /// 附一个小字标注是哪一个窗口，避免和上下两条弧混淆。返回 (文字, 颜色, 字号, 标注)。
 fn hero(snapshot: &ProviderSnapshot, now: i64) -> (String, Color32, f32, Option<String>) {
-    let muted = theme::white(0.30);
+    let muted = theme::ink(0.30);
     match &snapshot.content {
         Content::Windows { windows } => {
             let pick = snapshot
@@ -121,24 +128,28 @@ fn hero(snapshot: &ProviderSnapshot, now: i64) -> (String, Color32, f32, Option<
             match pick {
                 Some(w) => {
                     let remaining = w.remaining_pct(now);
-                    let color = if remaining <= LOW { LOW_RED } else { theme::white(0.96) };
+                    let color = if remaining <= LOW { LOW_RED } else { theme::ink(0.96) };
                     let caption = match w.key.as_str() {
-                        KEY_MONTHLY => "月".to_string(),
-                        KEY_WEEKLY => "周".to_string(),
+                        KEY_MONTHLY => tr("月", "mo").to_string(),
+                        KEY_WEEKLY => tr("周", "wk").to_string(),
                         KEY_FIVE_HOUR => "5h".to_string(),
-                        _ => w.label.clone(),
+                        _ => window_label(&w.label),
                     };
                     (format!("{}%", remaining.round() as i32), color, 13.5, Some(caption))
                 }
                 None => ("—".to_string(), muted, 13.5, None),
             }
         }
-        Content::Balance(b) => (balance_text(b), theme::white(0.96), 13.0, None),
+        Content::Balance(b) => (balance_text(b), theme::ink(0.96), 13.0, None),
         Content::Empty => ("—".to_string(), muted, 13.5, None),
     }
 }
 
 fn balance_text(b: &Balance) -> String {
+    balance_text_lang(b, crate::i18n::lang())
+}
+
+fn balance_text_lang(b: &Balance, l: crate::i18n::Lang) -> String {
     let symbol = match b.currency.as_str() {
         "CNY" | "RMB" => "¥",
         "USD" => "$",
@@ -147,7 +158,10 @@ fn balance_text(b: &Balance) -> String {
     };
     let a = b.amount;
     if a >= 10_000.0 {
-        format!("{symbol}{:.1}万", a / 10_000.0)
+        match l {
+            crate::i18n::Lang::Zh => format!("{symbol}{:.1}万", a / 10_000.0),
+            crate::i18n::Lang::En => format!("{symbol}{:.1}k", a / 1000.0),
+        }
     } else if a >= 100.0 || a < 0.0 {
         format!("{symbol}{a:.0}")
     } else {
@@ -158,7 +172,7 @@ fn balance_text(b: &Balance) -> String {
 /// 刷新时间那一格的文字和明暗。还没开始用的窗口没有重置时间，直接写"已满"。
 fn clock_text(remaining: f64, resets_at: Option<i64>, now: i64) -> (String, f32) {
     if resets_at.is_none() && remaining >= 99.5 {
-        return ("已满".to_string(), 0.40);
+        return (tr("已满", "Full").to_string(), 0.40);
     }
     let text = reset_clock(resets_at, now, false);
     let alpha = if text == "—" { 0.26 } else { 0.58 };
@@ -184,21 +198,21 @@ fn row(pen: &Pen, rect: Rect, row: Row<'_>, now: i64) {
             let low = r <= LOW;
             let accent = if low { LOW_RED } else { color };
             pen.circle(center(rect.left() + 2.5), 2.25, accent);
-            pen.text(center(rect.left() + 9.0), Align2::LEFT_CENTER, label, font.clone(), theme::white(0.50));
+            pen.text(center(rect.left() + 9.0), Align2::LEFT_CENTER, label, font.clone(), theme::ink(0.50));
             pen.text(
                 center(rect.left() + PCT_RIGHT),
                 Align2::RIGHT_CENTER,
                 format!("{}%", r.round() as i32),
                 fonts::semibold(10.0),
-                if low { LOW_RED } else { theme::white(0.92) },
+                if low { LOW_RED } else { theme::ink(0.92) },
             );
             let (text, alpha) = clock_text(r, resets_at, now);
-            pen.text(center(rect.right()), Align2::RIGHT_CENTER, text, font, theme::white(alpha));
+            pen.text(center(rect.right()), Align2::RIGHT_CENTER, text, font, theme::ink(alpha));
         }
         None => {
-            pen.circle(center(rect.left() + 2.5), 2.25, theme::white(0.12));
-            pen.text(center(rect.left() + 9.0), Align2::LEFT_CENTER, label, font.clone(), theme::white(0.26));
-            pen.text(center(rect.left() + PCT_RIGHT), Align2::RIGHT_CENTER, "—", font, theme::white(0.26));
+            pen.circle(center(rect.left() + 2.5), 2.25, theme::ink(0.12));
+            pen.text(center(rect.left() + 9.0), Align2::LEFT_CENTER, label, font.clone(), theme::ink(0.26));
+            pen.text(center(rect.left() + PCT_RIGHT), Align2::RIGHT_CENTER, "—", font, theme::ink(0.26));
         }
     }
 }
@@ -206,7 +220,7 @@ fn row(pen: &Pen, rect: Rect, row: Row<'_>, now: i64) {
 /// 画一个供应商单元格。`hot` = 鼠标正停在这一格上。
 pub fn paint_cell(pen: &Pen, snapshot: &ProviderSnapshot, rect: Rect, now: i64, hot: bool) {
     if hot {
-        pen.rounded(rect.expand2(Vec2::new(1.0, 2.0)), 12.0, theme::white(0.05));
+        pen.rounded(rect.expand2(Vec2::new(1.0, 2.0)), 12.0, theme::ink(0.05));
     }
     let center = Pos2::new(rect.center().x, rect.top() + RING_D / 2.0);
     let (color_five, color_weekly) = window_colors(&snapshot.provider);
@@ -243,7 +257,7 @@ pub fn paint_cell(pen: &Pen, snapshot: &ProviderSnapshot, rect: Rect, now: i64, 
     match caption {
         Some(c) => {
             pen.text(center + Vec2::new(0.0, -3.0), Align2::CENTER_CENTER, text, fonts::semibold(size), color);
-            pen.text(center + Vec2::new(0.0, 10.0), Align2::CENTER_CENTER, c, fonts::regular(8.0), theme::white(0.45));
+            pen.text(center + Vec2::new(0.0, 10.0), Align2::CENTER_CENTER, c, fonts::regular(8.0), theme::ink(0.45));
         }
         None => pen.text(center + Vec2::new(0.0, 0.5), Align2::CENTER_CENTER, text, fonts::semibold(size), color),
     }
@@ -256,10 +270,10 @@ pub fn paint_cell(pen: &Pen, snapshot: &ProviderSnapshot, rect: Rect, now: i64, 
         Align2::LEFT_CENTER,
         provider_name(&snapshot.provider),
         fonts::semibold(10.5),
-        theme::white(0.92),
+        theme::ink(0.92),
     );
     if let Some(plan) = &snapshot.plan {
-        pen.text(Pos2::new(rect.right(), name_y), Align2::RIGHT_CENTER, plan, fonts::regular(10.0), theme::white(0.40));
+        pen.text(Pos2::new(rect.right(), name_y), Align2::RIGHT_CENTER, plan, fonts::regular(10.0), theme::ink(0.40));
     }
 
     // 圆环下面两行
@@ -277,38 +291,38 @@ pub fn paint_cell(pen: &Pen, snapshot: &ProviderSnapshot, rect: Rect, now: i64, 
             let weekly = snapshot.window(KEY_WEEKLY);
             if five.is_none() && weekly.is_none() {
                 // 只有别的窗口（比如月度）：整圈画的这一档占第一行
-                let label = windows.first().map(|w| w.label.as_str()).unwrap_or("—");
-                draw_row(ROW_Y[0], color_five, label, windows.first());
+                let label = windows.first().map(|w| window_label(&w.label)).unwrap_or_else(|| "—".to_string());
+                draw_row(ROW_Y[0], color_five, &label, windows.first());
             } else {
-                draw_row(ROW_Y[0], color_five, "5h", five);
-                draw_row(ROW_Y[1], color_weekly, "周", weekly);
+                draw_row(ROW_Y[0], color_five, tr("5h", "5h"), five);
+                draw_row(ROW_Y[1], color_weekly, tr("周", "wk"), weekly);
             }
         }
         Content::Balance(b) => {
             let at = |y: f32| Pos2::new(rect.left() + 2.5, rect.top() + y);
             let font = fonts::regular(10.0);
             pen.circle(at(ROW_Y[0]), 2.25, provider_color(&snapshot.provider));
-            pen.text(Pos2::new(rect.left() + 9.0, at(ROW_Y[0]).y), Align2::LEFT_CENTER, "余额", font.clone(), theme::white(0.50));
+            pen.text(Pos2::new(rect.left() + 9.0, at(ROW_Y[0]).y), Align2::LEFT_CENTER, tr("余额", "Balance"), font.clone(), theme::ink(0.50));
             pen.text(
                 Pos2::new(rect.right(), at(ROW_Y[0]).y),
                 Align2::RIGHT_CENTER,
                 balance_text(b),
                 fonts::semibold(10.0),
-                theme::white(0.92),
+                theme::ink(0.92),
             );
             if let Some(updated) = snapshot.updated {
                 pen.text(
                     Pos2::new(rect.right(), at(ROW_Y[1]).y),
                     Align2::RIGHT_CENTER,
-                    format!("更新 {}", crate::util::clock_hm(updated)),
+                    format!("{} {}", tr("更新", "Updated"), crate::util::clock_hm(updated)),
                     font,
-                    theme::white(0.40),
+                    theme::ink(0.40),
                 );
             }
         }
         Content::Empty => {
-            draw_row(ROW_Y[0], color_five, "5h", None);
-            draw_row(ROW_Y[1], color_weekly, "周", None);
+            draw_row(ROW_Y[0], color_five, tr("5h", "5h"), None);
+            draw_row(ROW_Y[1], color_weekly, tr("周", "wk"), None);
         }
     }
 
@@ -320,7 +334,7 @@ pub fn paint_cell(pen: &Pen, snapshot: &ProviderSnapshot, rect: Rect, now: i64, 
             Content::Empty => false,
         };
         let badge = center + Vec2::new(20.0, -20.0);
-        pen.circle_stroked(badge, 2.75, if has_data { WARN } else { LOW_RED }, egui::Stroke::new(1.5, theme::rgba(22, 22, 26, 0.96)));
+        pen.circle_stroked(badge, 2.75, if has_data { WARN } else { LOW_RED }, egui::Stroke::new(1.5, theme::badge_ring()));
     }
 }
 
@@ -341,7 +355,7 @@ pub fn layout(cell_count: usize, columns: usize) -> (usize, usize) {
 pub fn content_size(cell_count: usize, columns: usize) -> Vec2 {
     let (cols, rows) = layout(cell_count, columns);
     Vec2::new(
-        PAD_X * 2.0 + cols as f32 * CELL_W + (cols as f32 - 1.0) * CELL_GAP,
+        PAD_X * 2.0 + cols as f32 * cell_w() + (cols as f32 - 1.0) * CELL_GAP,
         PAD_Y * 2.0 + rows as f32 * CELL_H + (rows as f32 - 1.0) * ROW_GAP,
     )
 }
@@ -355,8 +369,8 @@ pub fn columns_for(cell_count: usize, columns: usize) -> usize {
 pub fn cell_rect(panel: Rect, index: usize, cols: usize) -> Rect {
     let (col, row) = (index % cols, index / cols);
     Rect::from_min_size(
-        Pos2::new(panel.left() + PAD_X + col as f32 * (CELL_W + CELL_GAP), panel.top() + PAD_Y + row as f32 * (CELL_H + ROW_GAP)),
-        Vec2::new(CELL_W, CELL_H),
+        Pos2::new(panel.left() + PAD_X + col as f32 * (cell_w() + CELL_GAP), panel.top() + PAD_Y + row as f32 * (CELL_H + ROW_GAP)),
+        Vec2::new(cell_w(), CELL_H),
     )
 }
 
@@ -390,13 +404,16 @@ mod tests {
         assert_eq!(layout(8, 0), (4, 2));
         assert_eq!(layout(8, 3), (3, 3));
         let size = content_size(4, 0);
-        assert!((size.x - (PAD_X * 2.0 + 4.0 * CELL_W + 3.0 * CELL_GAP)).abs() < 1e-3);
+        assert!((size.x - (PAD_X * 2.0 + 4.0 * cell_w() + 3.0 * CELL_GAP)).abs() < 1e-3);
     }
 
     #[test]
     fn balance_amounts_stay_short_enough_for_the_ring() {
-        assert_eq!(balance_text(&Balance { amount: 120.556, currency: "CNY".into() }), "¥121");
-        assert_eq!(balance_text(&Balance { amount: 8.5, currency: "USD".into() }), "$8.50");
-        assert_eq!(balance_text(&Balance { amount: 23_456.0, currency: "CNY".into() }), "¥2.3万");
+        let zh = |a: f64, c: &str| balance_text_lang(&Balance { amount: a, currency: c.into() }, crate::i18n::Lang::Zh);
+        let en = |a: f64, c: &str| balance_text_lang(&Balance { amount: a, currency: c.into() }, crate::i18n::Lang::En);
+        assert_eq!(zh(120.556, "CNY"), "¥121");
+        assert_eq!(zh(8.5, "USD"), "$8.50");
+        assert_eq!(zh(23_456.0, "CNY"), "¥2.3万");
+        assert_eq!(en(23_456.0, "CNY"), "¥23.5k");
     }
 }

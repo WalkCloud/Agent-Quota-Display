@@ -2,28 +2,31 @@
 
 # Agent-Quota-Display
 
-**把 AI Coding Plan 的额度，变成桌面上的一排圆环。**
+**English** | [简体中文](README.zh-CN.md)
+
+**Turn your AI coding-plan quotas into a row of rings on your desktop.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust 1.88+](https://img.shields.io/badge/Rust-1.88%2B-orange?logo=rust&logoColor=white)](https://www.rust-lang.org)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey)](#平台支持)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey)](#platform-support)
 [![GitHub stars](https://img.shields.io/github/stars/WalkCloud/Agent-Quota-Display?style=social)](https://github.com/WalkCloud/Agent-Quota-Display/stargazers)
 
-一个纯 Rust 的桌面小组件：每家供应商一个**双弧圆环**，上弧是 5 小时额度、下弧是每周额度，
-两弧之间留出间隙；圆环下方直接写明**剩余百分比和几点刷新**。贴在桌面层、不挡操作、不抢焦点。
-悬停看完整明细，右键刷新 / 配置 / 退出。
-**单二进制 · 全本地 · 无服务器 · 不收集任何数据。**
+A pure-Rust desktop widget: one **double-arc ring** per provider — the upper arc is the 5-hour quota,
+the lower arc the weekly quota, with a gap between them. Remaining percentage and reset time are printed
+right below each ring. It sits on the desktop layer, never steals focus, never gets in your way.
+Hover for full details; right-click to refresh / configure / quit.
+**Single binary · fully local · no server · zero data collection.**
 
-[功能特性](#功能特性) · [支持供应商](#支持的供应商) · [快速开始](#快速开始) · [配置](#配置) · [常见问题](#常见问题) · [许可](#许可)
+[Features](#features) · [Providers](#supported-providers) · [Quick Start](#quick-start) · [Configuration](#configuration) · [FAQ](#faq) · [License](#license)
 
 </div>
 
 ---
 
-## 预览
+## Preview
 
-<p align="center"><img src="docs/screenshot.png" alt="Agent-Quota-Display 桌面预览" width="760"></p>
-<p align="center"><img src="docs/screenshot-hover.png" alt="悬停展开明细卡" width="520"></p>
+<p align="center"><img src="docs/screenshot.png" alt="Agent-Quota-Display on the desktop" width="760"></p>
+<p align="center"><img src="docs/screenshot-hover.png" alt="Hover detail card" width="520"></p>
 
 ```text
 ╭───────────────────────────────────────────────────────────────╮
@@ -31,53 +34,53 @@
 │   │38%│      │100%│     │100%│     │71%│      │65%│      │¥120│   │
 │    ╰─╯        ╰─╯        ╰─╯        ╰─╯        ╰─╯        ╰─╯    │
 │   Claude     Codex      Gemini      GLM       Kimi     DeepSeek │
-│  ●5h 38%    ●5h 100%   ●5h 100%   ●5h 71%    ●5h 65%    ●余额¥120│
-│   明天00:32  明天02:18   23:20      22:39      22:10     更新21:14│
-│  ●周 18%    ●周 0%     ●周 0%     ●周 0%     ●周 40%             │
-│   周一01:20  明天07:40   明天23:20  周日09:04  周日03:20           │
+│  ●5h 38%    ●5h 100%   ●5h 100%   ●5h 71%    ●5h 65%   ●bal ¥120│
+│  tmrw 00:32 tmrw 02:18  23:20      22:39      22:10     upd 21:14│
+│  ●wk 18%    ●wk 0%     ●wk 0%     ●wk 0%     ●wk 40%            │
+│  Mon 01:20  tmrw 07:40 tmrw 23:20 Sun 09:04  Sun 03:20           │
 ╰───────────────────────────────────────────────────────────────╯
-   上弧 = 5 小时   下弧 = 每周   两弧留间隙   剩余 ≤ 20% 变红   下方 = 几点刷新
+  upper arc = 5-hour   lower arc = weekly   gap between arcs   ≤ 20% left turns red   below = reset time
 ```
 
-> 示意图。每家一个圆环，只展示你启用并配置好的供应商；鼠标悬停展开明细卡（额外窗口、档位 / 套餐、失败原因、最近更新时间）。
+> Illustrative (labels translated for readability — the widget UI is currently Chinese, see [Platform Support](#platform-support)). One ring per provider; only providers you enabled and configured are shown. Hover to expand a detail card (extra windows, plan tier, failure reason, last update).
 
-## 功能特性
+## Features
 
-- **双弧圆环** — 一个圆同时表达两个计费窗口：上弧 5 小时、下弧每周，各自按剩余比例填充，两弧之间留出间隙；环心是**最长周期（月 → 周 → 5h）的剩余**大数字，带小字标注，比一眼即逝的 5h 更有参考价值。
-- **几点刷新** — 圆环下方两行写明剩余百分比与刷新时间：今天只显示钟点（`22:39`），跨天显示 `明天02:18` / `周日09:04` / `12/13 08:38`；悬停卡里还有完整日期与倒计时。
-- **桌面层贴合** — 窗口压在普通应用之下、桌面图标之上，透明圆角面板 + 原生阴影；点它 / 拖它**不会抢走**你正在用的窗口的键盘焦点；按住即可拖动位置。
-- **各种屏幕都清晰** — 全部按「点」布局、随系统缩放自动放大；圆弧自带抗锯齿边缘，1080p / Retina / 4K 都平滑。觉得小可在配置里用 `zoom` 整体放大。
-- **悬停明细** — 展开完整窗口（含月度等额外限额）、档位 / 套餐、失败原因与最近更新时间。
-- **阈值告警** — 任一弧段剩余 ≤ 20% 自动变红，一眼看出哪家快用完。
-- **自适应布局** — 尺寸随供应商数量变化，超过 5 家自动折行；可用 `columns` / `show` 固定列数与显示顺序。
-- **热加载配置** — 改完 `config.toml` 保存，几秒内生效，无需重启。
-- **开机自启** — macOS LaunchAgent / Windows 注册表 Run，一条命令安装或卸载。
-- **纯本地、零遥测** — 单二进制，界面与查询全部本地运行；请求直连各家官方接口，无服务器、不收集任何数据。
-- **优雅降级** — 接口失效或出错时保留上次成功值并显示原因；网络超时当场重试、稍后再查，只有鉴权 / 限流才长退避，程序不崩。
-- **不做代理判断** — 程序不设置、不修改任何代理；直连 / TUN / 系统代理都由系统决定，对程序无感。
-- **内置字体** — 拉丁字母与数字用内置 Inter（多字重），中文交给系统字体（macOS 苹方 / Windows 雅黑），换机器不变方块。
+- **Double-arc rings** — one circle encodes two billing windows: upper arc = 5-hour, lower arc = weekly, each filled by its remaining share, with a gap between the arcs. The center shows a big number for the **longest period (month → week → 5h)** remaining, with a small label — more useful at a glance than the fleeting 5-hour window.
+- **Reset times, not just countdowns** — two lines under each ring show the remaining % and when it resets: same-day shows just the clock (`22:39`); later resets add a day prefix (tomorrow / weekday / `12/13 08:38`). The hover card adds the full date and a live countdown.
+- **Desktop-layer fit** — the window sits below normal apps and above desktop icons: a transparent rounded panel with a native shadow. Clicking or dragging it **never steals keyboard focus** from the window you're using; hold and drag to reposition.
+- **Crisp on every screen** — laid out in points and scaled with the system; arcs carry their own anti-aliased edges, smooth on 1080p / Retina / 4K. Too small? Scale the whole widget with `zoom` in the config.
+- **Hover details** — full windows (including monthly and other extra limits), plan tier, failure reason, and last update time.
+- **Threshold warning** — any arc with ≤ 20% remaining turns red automatically, so you can see at a glance who's running out.
+- **Adaptive layout** — size follows the number of providers; more than 5 wraps to extra rows. Pin the column count and order with `columns` / `show`.
+- **Hot-reload config** — save `config.toml` and changes apply within seconds, no restart needed.
+- **Launch at login** — macOS LaunchAgent / Windows registry Run; one command to install or remove.
+- **Fully local, zero telemetry** — a single binary; UI and queries all run locally. Requests go straight to each provider's official endpoints. No server, no data collection.
+- **Graceful degradation** — on endpoint failure the last good value is kept and the reason shown; transient network errors retry on the spot and again shortly, only auth / rate-limit errors trigger a long backoff. It never crashes.
+- **No proxy meddling** — the app never sets or changes any proxy; direct / TUN / system proxy are decided by your OS and invisible to the app.
+- **Bundled fonts** — Inter (multiple weights) for Latin letters and digits, system fonts for Chinese (PingFang on macOS, Microsoft YaHei on Windows) — no tofu boxes on any machine.
 
-## 支持的供应商
+## Supported Providers
 
-| 供应商 | 展示窗口 | 凭证来源 | 备注 |
+| Provider | Windows shown | Credentials | Notes |
 | --- | --- | --- | --- |
-| Claude（官方订阅） | 5h / 周 | Claude Code CLI 登录（钥匙串 / 凭证文件） | 需 Pro / Max；仅桌面应用登录无法出数 |
-| Codex（ChatGPT） | 5h / 周 | `codex login`（`~/.codex/auth.json` / 钥匙串） | 只读令牌，不刷新 |
-| Gemini（Antigravity） | 5h / 周 | Antigravity 本地服务 | 仅连 `127.0.0.1`，不对外发请求 |
-| 智谱 GLM Coding Plan | 5h / 周 | `config.toml` 里的 API Key | 个人 / 国际站 / 团队版；档位在悬停里 |
-| Kimi For Coding | 5h / 周 / 月 | API Key | 国内 / 国际站 |
-| MiniMax Coding Plan | 5h / 周 | API Key | 国内 / 国际站 |
-| 火山方舟 Coding / Agent Plan | 5h / 周 / 月 | 控制台 AccessKey ID + Secret | **不是**推理 API Key |
-| 阿里云百炼 Token Plan | 5h / 周 / 月 | 控制台 AccessKey ID + Secret | 个人版；**不是**推理 Key；RAM 子账号需额外授权 |
-| DeepSeek | 余额 | API Key | 按量计费钱包 |
+| Claude (official subscription) | 5h / weekly | Claude Code CLI login (Keychain / credentials file) | Pro / Max required; desktop-app-only login can't be read |
+| Codex (ChatGPT) | 5h / weekly | `codex login` (`~/.codex/auth.json` / Keychain) | Read-only token, never refreshed |
+| Gemini (Antigravity) | 5h / weekly | Antigravity local service | Connects to `127.0.0.1` only, no external requests |
+| Zhipu GLM Coding Plan (智谱) | 5h / weekly | API Key in `config.toml` | Personal / international / team; tier shown on hover |
+| Kimi For Coding | 5h / weekly / monthly | API Key | CN / international sites |
+| MiniMax Coding Plan | 5h / weekly | API Key | CN / international sites |
+| Volcengine Ark (火山方舟) Coding / Agent Plan | 5h / weekly / monthly | Console AccessKey ID + Secret | **Not** the inference API key |
+| Alibaba Bailian (阿里云百炼) Token Plan | 5h / weekly / monthly | Console AccessKey ID + Secret | Personal edition; **not** the inference key; RAM sub-accounts need extra authorization |
+| DeepSeek | Balance | API Key | Pay-as-you-go wallet |
 
-「用哪家就显示哪家」：只有启用且填好凭证的供应商才会出现在小组件里。
+"Show only what you use": only providers that are enabled **and** have credentials filled in appear in the widget.
 
-> ⚠️ 各家额度接口均为非官方、无公开文档。官方调整后对应圆环会显示「—」，悬停可见失败原因；等本项目更新即可，程序不会崩溃。
+> ⚠️ All quota endpoints are unofficial and undocumented. When a provider changes its API, the affected ring shows "—" with the failure reason on hover; wait for an update — the app won't crash.
 
-## 快速开始
+## Quick Start
 
-需要 Rust 工具链（[rustup](https://rustup.rs)，1.88+，edition 2024）。
+Requires a Rust toolchain ([rustup](https://rustup.rs), 1.88+, edition 2024).
 
 ### macOS
 
@@ -85,49 +88,49 @@
 git clone https://github.com/WalkCloud/Agent-Quota-Display.git
 cd Agent-Quota-Display
 cargo build --release
-./target/release/agent-quota-display            # 启动小组件
-./target/release/agent-quota-display --install  # 开机自启（LaunchAgent）
+./target/release/agent-quota-display            # launch the widget
+./target/release/agent-quota-display --install  # launch at login (LaunchAgent)
 ./target/release/agent-quota-display --uninstall
 ```
 
 ### Windows
 
-安装 [Rust](https://rustup.rs)（MSVC 工具链）后：
+After installing [Rust](https://rustup.rs) (MSVC toolchain):
 
 ```powershell
 git clone https://github.com/WalkCloud/Agent-Quota-Display.git
 cd Agent-Quota-Display
 cargo build --release
-.\target\release\agent-quota-display.exe            # 启动
-.\target\release\agent-quota-display.exe --install  # 开机自启（注册表 Run）
+.\target\release\agent-quota-display.exe            # launch
+.\target\release\agent-quota-display.exe --install  # launch at login (registry Run)
 .\target\release\agent-quota-display.exe --uninstall
 ```
 
-首次启动会在 `~/.agent-quota-display/config.toml`（Windows：`%USERPROFILE%\.agent-quota-display\`）生成带注释的配置模板，填好对应 Key、保存即可。
+On first run an annotated config template is created at `~/.agent-quota-display/config.toml` (Windows: `%USERPROFILE%\.agent-quota-display\`). Fill in the keys you need and save.
 
-### 命令行
+### CLI
 
-| 参数 | 作用 |
+| Flag | Purpose |
 | --- | --- |
-| （无参数） | 启动桌面小组件 |
-| `--install` | 设置开机自启 |
-| `--uninstall` | 取消开机自启 |
-| `--once` | 查询一次所有已启用供应商并打印结果（密钥不回显），用于调试 / 验证 |
-| `--demo` | 用示例数据预览界面（不发任何网络请求），可配 `AQD_HOVER` / `AQD_PPP` / `AQD_COLUMNS` / `AQD_POS` 环境变量 |
-| `--version` / `-V` | 打印版本 |
-| `--help` / `-h` | 打印用法 |
+| (no args) | Launch the desktop widget |
+| `--install` | Enable launch at login |
+| `--uninstall` | Disable launch at login |
+| `--once` | Query all enabled providers once and print results (keys never echoed) — for debugging / verification |
+| `--demo` | Preview the UI with sample data (no network requests); env vars `AQD_HOVER` / `AQD_PPP` / `AQD_COLUMNS` / `AQD_POS` |
+| `--version` / `-V` | Print version |
+| `--help` / `-h` | Print usage |
 
-## 配置
+## Configuration
 
-配置文件：`~/.agent-quota-display/config.toml`（Windows：`%USERPROFILE%\.agent-quota-display\config.toml`）。保存后几秒内自动生效。
+Config file: `~/.agent-quota-display/config.toml` (Windows: `%USERPROFILE%\.agent-quota-display\config.toml`). Changes apply within seconds of saving. Comments below are translated; the generated template ships with Chinese comments.
 
 ```toml
 [display]
-columns = 0        # 每行几个；0 = 自动（≤5 家单行，更多每行 4 个）
-show = []          # 固定显示顺序，如 ["zhipu", "codex"]；留空 = 全部启用的
-zoom = 1.0         # 整体缩放；1.0 跟随系统，高分屏觉得小可调 1.25 / 1.5
+columns = 0        # rings per row; 0 = auto (≤5 providers: one row; more: 4 per row)
+show = []          # fixed order, e.g. ["zhipu", "codex"]; empty = all enabled
+zoom = 1.0         # overall scale; 1.0 follows the system, try 1.25 / 1.5 on hi-DPI
 
-# ── 官方 CLI 账号（不用填 Key，程序读各自的登录存储）──
+# ── Official CLI accounts (no key needed; the app reads each CLI's own login) ──
 [claude]
 enabled = true
 [codex]
@@ -135,146 +138,148 @@ enabled = true
 [gemini]
 enabled = true
 
-# ── 国内套餐（填 Key 才显示）──
+# ── Coding plans (shown only when a key is filled in) ──
 [zhipu]
 enabled = true
-api_key = "xxxxxxxx.yyyyyyyy"   # open.bigmodel.cn → 账户 → API Keys
-site = "cn"                     # cn = 国内站；en = api.z.ai 国际站
-team_organization = ""          # 团队版才填（组织 ID）
-team_project = ""               # 团队版才填（项目 ID）
+api_key = "xxxxxxxx.yyyyyyyy"   # open.bigmodel.cn → Account → API Keys
+site = "cn"                     # cn = China site; en = api.z.ai international
+team_organization = ""          # team edition only (organization ID)
+team_project = ""               # team edition only (project ID)
 
 [kimi]
 enabled = false
 api_key = ""
-site = "cn"                     # cn = api.kimi.com；en = api.kimi.ai
+site = "cn"                     # cn = api.kimi.com; en = api.kimi.ai
 
 [minimax]
 enabled = false
 api_key = ""
-site = "cn"                     # cn = api.minimaxi.com；en = api.minimax.io
+site = "cn"                     # cn = api.minimaxi.com; en = api.minimax.io
 
 [volcengine]
 enabled = false
-access_key_id = ""              # 火山引擎控制台 → 密钥管理（不是推理 Key！）
+access_key_id = ""              # Volcengine console → Access Keys (NOT the inference key!)
 secret_access_key = ""
 region = "cn-beijing"
 
 [bailian]
 enabled = false
-access_key_id = ""              # 阿里云控制台 → AccessKey（不是推理 Key！）
+access_key_id = ""              # Alibaba Cloud console → AccessKey (NOT the inference key!)
 secret_access_key = ""
-region = "cn-beijing"           # cn-beijing 国内；ap-southeast-1 新加坡
+region = "cn-beijing"           # cn-beijing = China; ap-southeast-1 = Singapore
 
 [deepseek]
 enabled = false
 api_key = ""
 ```
 
-**显示控制**
+**Display controls**
 
-| 键 | 默认 | 说明 |
+| Key | Default | Description |
 | --- | --- | --- |
-| `display.columns` | `0` | 每行圆环数；`0` 自动（≤5 家单行，更多每行 4 个） |
-| `display.show` | `[]` | 固定显示哪些供应商及顺序；留空显示全部已启用的 |
-| `display.zoom` | `1.0` | 整体缩放倍数（0.5–3.0）；高分屏觉得字小可调大 |
+| `display.columns` | `0` | Rings per row; `0` = auto (≤5 providers one row, more 4 per row) |
+| `display.show` | `[]` | Which providers to show and in what order; empty = all enabled |
+| `display.zoom` | `1.0` | Overall scale (0.5–3.0); raise it if text looks small on hi-DPI |
 
-**刷新频率**
+**Refresh cadence**
 
-| 供应商 | 间隔 |
+| Provider | Interval |
 | --- | --- |
-| Claude / Codex | 2 分钟 |
-| Gemini（本地） | 1 分钟 |
-| 国内套餐 | 5 分钟 |
+| Claude / Codex | 2 min |
+| Gemini (local) | 1 min |
+| Coding plans | 5 min |
 
-网络超时 / 连接被重置这类临时故障：当场重试最多 3 次，仍失败 45 秒后再查；只有 401 / 403 / 429 才退避 10 分钟。成功即恢复正常间隔。各家并发查询，慢的一家不挡别人。**任一窗口剩余 ≤ 20% 时，该家加密到 30 秒一查**，额度耗尽后小组件尽快反映，而不是等满常规间隔还显示旧值。
+Transient failures (timeouts, connection resets) retry up to 3 times on the spot, then again after 45 s; only 401 / 403 / 429 trigger a 10-minute backoff. Success restores the normal interval. Providers are queried concurrently — a slow one never blocks the others. **When any window drops to ≤ 20% remaining, that provider is polled every 30 s**, so running out is reflected promptly instead of waiting out the normal interval.
 
-## 数据来源与隐私
+## Privacy
 
-- **无服务器、零遥测**：不收集任何数据；所有请求从你的设备发往各家官方接口。
-- **国内套餐 Key** 只存在你本机的 `config.toml`；程序只读自己的配置文件，不会去读其他应用里保存的 Key。
-- **Claude / Codex 令牌** 只在内存里用一次，不写盘、不打印、不刷新（刷新会让 CLI 自己的令牌失效）。
-- **Gemini** 只连接 `127.0.0.1` 上 Antigravity 的本地服务，不对外发请求。
+- **No server, zero telemetry**: nothing is collected; every request goes from your device straight to the provider's official endpoint.
+- **Coding-plan keys** live only in your local `config.toml`; the app reads only its own config file and never reads keys stored by other applications.
+- **Claude / Codex tokens** are used once in memory — never written to disk, never printed, never refreshed (refreshing would invalidate the CLI's own token).
+- **Gemini** talks only to Antigravity's local service on `127.0.0.1`; no external requests.
 
-## 常见问题
+## FAQ
 
 <details>
-<summary><b>Claude 格显示「未检测到 CLI 登录」？</b></summary>
+<summary><b>Claude cell says "CLI login not detected"?</b></summary>
 
-本组件读的是 Claude Code CLI 的登录（钥匙串 `Claude Code-credentials` / 凭证文件）。只登录了 Claude 桌面应用、没装或没登录 CLI 的机器上无法出数——在终端运行一次 `claude` 并登录即可。
+The widget reads the Claude Code CLI login (Keychain `Claude Code-credentials` / credentials file). A machine signed in only to the Claude desktop app, with no CLI installed or logged in, can't be read — run `claude` in a terminal once and sign in.
 
-账号近 5 小时没使用时，Anthropic 会省略 5h 窗口；组件会把它显示为**满额（未开始）**，保证圆环上下两弧都在。
+When the account has been idle for about 5 hours, Anthropic omits the 5h window; the widget shows it as **full (not started)** so both arcs stay present.
 </details>
 
 <details>
-<summary><b>Codex 显示失败 / 401？</b></summary>
+<summary><b>Codex fails / 401?</b></summary>
 
-多为令牌过期。打开一次 Codex CLI 让它续上令牌（组件只读不刷新）。确认 `~/.codex/auth.json` 里有 OAuth 令牌，或钥匙串里存在 `Codex Auth`。
+Usually an expired token. Open the Codex CLI once to let it renew (the widget only reads, never refreshes). Check that `~/.codex/auth.json` holds an OAuth token, or that `Codex Auth` exists in the Keychain.
 </details>
 
 <details>
-<summary><b>Gemini 一直是「—」？</b></summary>
+<summary><b>Gemini stuck at "—"?</b></summary>
 
-需要 Antigravity 应用开着并已登录；组件从本机语言服务读取额度。确认进程在运行，且没有被防火墙拦截 `127.0.0.1`。
+Antigravity must be running and signed in; the widget reads quota from its local language service. Make sure the process is up and that `127.0.0.1` isn't blocked by a firewall.
 </details>
 
 <details>
-<summary><b>国内套餐填了 Key 却不显示？</b></summary>
+<summary><b>Filled in a key but the provider doesn't show?</b></summary>
 
-对应 section 要 `enabled = true` 且 Key 非空。火山方舟需同时填 `access_key_id` 和 `secret_access_key`（控制台 AK/SK，**不是**推理 Key）。
+The section needs `enabled = true` and a non-empty key. Volcengine and Bailian need both `access_key_id` and `secret_access_key` (console AK/SK, **not** the inference key).
 </details>
 
 <details>
-<summary><b>圆环显示「—」但之前正常？</b></summary>
+<summary><b>Ring shows "—" but used to work?</b></summary>
 
-多为官方接口调整或临时限流。悬停看失败原因；组件会保留上次成功值并按退避策略重试，等更新即可。
+Usually an upstream API change or temporary rate limiting. Hover for the reason; the last good value is kept and retried per the backoff policy — wait for an update.
 </details>
 
 <details>
-<summary><b>Windows 上构建 / 运行报错？</b></summary>
+<summary><b>Build / run errors on Windows?</b></summary>
 
-Windows 支持已按目标编写但尚未在真机充分验证。欢迎提 Issue，附报错信息与系统版本。
+Windows support is written but not yet fully verified on real hardware. Please open an issue with the error message and your OS version.
 </details>
 
-## 平台支持
+## Platform Support
 
-| 平台 | 状态 |
+| Platform | Status |
 | --- | --- |
-| macOS | 开发与验证平台；Codex / Gemini / 智谱已用真实账号实测 |
-| Windows | 已按 Windows 目标编写（压底窗口、注册表自启），**尚未在真实 Windows 上运行验证** |
-| Linux | 暂不支持图形界面 |
+| macOS | Development & verification platform; Codex / Gemini / Zhipu tested with real accounts |
+| Windows | Written for Windows (desktop-pinned window, registry autostart); **not yet verified on real Windows** |
+| Linux | No GUI support yet |
 
-## 开发
+> The widget UI and the auto-generated config template are currently in Chinese. This README is bilingual; English UI / i18n contributions are welcome.
+
+## Development
 
 ```bash
-cargo build            # 调试构建
-cargo test             # 单元测试（解析 / 签名 / 配置等纯函数）
-cargo run -- --once    # 查一次所有启用供应商并打印（密钥不回显）
-cargo build --release  # 发布构建
+cargo build            # debug build
+cargo test             # unit tests (parsing / signing / config pure functions)
+cargo run -- --once    # query all enabled providers once and print (keys never echoed)
+cargo build --release  # release build
 ```
 
-技术栈：Rust（edition 2024）· egui / eframe 界面 · reqwest + tokio 查询 · serde / toml 配置 · 纯本地单二进制。
+Stack: Rust (edition 2024) · egui / eframe UI · reqwest + tokio queries · serde / toml config · fully local single binary.
 
 <details>
-<summary><b>项目结构</b></summary>
+<summary><b>Project structure</b></summary>
 
 ```text
 src/
-├── main.rs        # 入口与命令行
-├── config.rs      # config.toml 加载 / 模板 / 热加载
-├── model.rs       # 供应商与窗口数据模型
-├── store.rs       # 额度缓存（保留上次成功值）
-├── util.rs        # 时间 / 倒计时 / JSON 工具
-├── fetch/         # 各供应商查询、解析与调度（间隔 / 退避）
-├── platform/      # macOS / Windows 压底窗口与开机自启
-└── ui/            # egui 界面：圆环、明细卡、右键菜单、字体
+├── main.rs        # entry point & CLI
+├── config.rs      # config.toml loading / template / hot reload
+├── model.rs       # provider & window data model
+├── store.rs       # quota cache (keeps the last good value)
+├── util.rs        # time / countdown / JSON helpers
+├── fetch/         # per-provider queries, parsing & scheduling (intervals / backoff)
+├── platform/      # macOS / Windows desktop-pinned window & autostart
+└── ui/            # egui UI: rings, detail card, context menu, fonts
 ```
 
 </details>
 
-## 贡献
+## Contributing
 
-欢迎 Issue 与 PR：新供应商接入、接口失效修复、Windows 真机验证、界面改进。提 Issue 时请附系统版本与 `--once` 输出（密钥不会回显）。
+Issues and PRs welcome: new providers, endpoint fixes, Windows verification, UI improvements, i18n. When opening an issue, include your OS version and the `--once` output (keys are never echoed).
 
-## 许可
+## License
 
 [MIT](LICENSE) © 2026 WalkCloud

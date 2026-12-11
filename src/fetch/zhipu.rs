@@ -9,6 +9,7 @@
 //! 按量付费账号没有套餐：接口回 HTTP 200 + {"success":false,"msg":"…不存在coding plan…"}，
 //! 此时回退查余额接口 query-customer-account-report。
 
+use crate::i18n::tr;
 use serde_json::Value;
 
 use super::{get_json, Clients};
@@ -136,7 +137,7 @@ fn to_update(
 pub async fn fetch(cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, FetchError> {
     let z = &cfg.zhipu;
     if !z.has_key() {
-        return Err(FetchError::other("没有填写智谱 API Key（config.toml 的 [zhipu]）"));
+        return Err(FetchError::other(tr("没有填写智谱 API Key（config.toml 的 [zhipu]）", "No Zhipu API key set (config.toml [zhipu])")));
     }
     let key = z.api_key.trim().to_string();
     let base = quota_base(&z.site);
@@ -158,19 +159,19 @@ pub async fn fetch(cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, Fe
         let bal = get_json(&clients.http, &bal_url, &headers).await?;
         return parse_balance(&bal, &z.site)
             .map(|b| ProviderUpdate { plan: None, content: Content::Balance(b) })
-            .ok_or_else(|| FetchError::other("余额接口返回里没有 availableBalance"));
+            .ok_or_else(|| FetchError::other(tr("余额接口返回里没有 availableBalance", "No availableBalance in balance response")));
     }
     if body.get("success").and_then(|v| v.as_bool()) == Some(false) {
         let msg = body.get("msg").and_then(|v| v.as_str()).unwrap_or("Unknown error");
-        return Err(FetchError::other(format!("智谱接口错误：{msg}")));
+        return Err(FetchError::other(format!("{}{msg}", tr("智谱接口错误：", "Zhipu API error: "))));
     }
     let Some(data) = body.get("data") else {
-        return Err(FetchError::other("智谱返回里缺少 data 字段"));
+        return Err(FetchError::other(tr("智谱返回里缺少 data 字段", "Missing data field in Zhipu response")));
     };
     let (five, weekly) =
-        parse_limits(data).ok_or_else(|| FetchError::other("智谱返回的 limits 为空"))?;
+        parse_limits(data).ok_or_else(|| FetchError::other(tr("智谱返回的 limits 为空", "Zhipu limits array is empty")))?;
     let plan = data.get("level").and_then(|v| v.as_str()).map(|s| s.to_string());
-    to_update(five, weekly, plan).ok_or_else(|| FetchError::other("智谱返回里没有额度窗口"))
+    to_update(five, weekly, plan).ok_or_else(|| FetchError::other(tr("智谱返回里没有额度窗口", "No quota window in Zhipu response")))
 }
 
 /// 从 HTTP 错误消息里粗判"没有套餐"（正常不会命中，见上）。
