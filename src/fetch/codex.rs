@@ -88,9 +88,18 @@ pub fn parse_usage(body: &Value) -> Option<ProviderUpdate> {
 
 pub async fn fetch(_cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, FetchError> {
     let Some((token, account)) = auth_from_file().or_else(auth_from_keychain) else {
-        return Err(FetchError::other(
-            "未检测到 Codex 登录（~/.codex/auth.json 里没有 OAuth 令牌）。在终端运行 codex login 登录即可",
-        ));
+        return Err(FetchError::other(tr(
+            if cfg!(target_os = "macos") {
+                "未检测到 Codex 登录（~/.codex/auth.json 或钥匙串里没有 OAuth 令牌）。在终端运行 codex login 登录即可"
+            } else {
+                "未检测到 Codex 登录（~/.codex/auth.json 里没有 OAuth 令牌）。在终端运行 codex login 登录即可"
+            },
+            if cfg!(target_os = "macos") {
+                "No Codex login found (no OAuth token in ~/.codex/auth.json or the keychain). Run `codex login` in a terminal."
+            } else {
+                "No Codex login found (no OAuth token in ~/.codex/auth.json). Run `codex login` in a terminal."
+            },
+        )));
     };
     let mut headers = vec![
         ("Authorization", format!("Bearer {token}")),

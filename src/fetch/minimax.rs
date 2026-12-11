@@ -100,7 +100,7 @@ pub async fn fetch(cfg: &Config, clients: &Clients) -> Result<ProviderUpdate, Fe
     if let Some(msg) = body.pointer("/base_resp/status_msg").and_then(|v| v.as_str()) {
         let code = body.pointer("/base_resp/status_code").and_then(crate::util::json_f64);
         if code.map(|c| c != 0.0).unwrap_or(false) {
-            return Err(FetchError::other(format!("MiniMax 接口错误：{msg}")));
+            return Err(FetchError::other(format!("{}{msg}", tr("MiniMax 接口错误：", "MiniMax API error: "))));
         }
     }
     let (five, weekly) = parse_remains(&body)

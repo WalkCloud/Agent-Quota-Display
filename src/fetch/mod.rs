@@ -160,7 +160,7 @@ pub async fn fetch_one(
         MIMO => wallet::mimo(cfg, clients).await,
         MISTRAL => mistral::fetch(cfg, clients).await,
         DEEPSEEK => deepseek::fetch(cfg, clients).await,
-        other => Err(FetchError::other(format!("未知供应商 {other}"))),
+        other => Err(FetchError::other(format!("{}{other}", tr("未知供应商 ", "Unknown provider ")))),
     }
 }
 
@@ -217,7 +217,8 @@ async fn fetch_concurrent(
     out
 }
 
-/// 启动调度线程。`cfg` 里的配置变化会在几秒内生效（每次循环前重读文件）。
+/// 启动调度线程。配置文件改动由界面线程热加载后写回 `cfg`，这里每轮循环都重新取一份，
+/// 所以最长一秒后生效。
 pub fn spawn_scheduler(cfg: Arc<Mutex<Config>>, bus: Arc<Bus>) {
     std::thread::Builder::new()
         .name("quota-fetcher".into())
@@ -327,6 +328,6 @@ pub(crate) async fn get_json(
     let text = resp
         .text()
         .await
-        .map_err(|e| FetchError::other(format!("读取响应失败：{e}")))?;
-    serde_json::from_str(&text).map_err(|e| FetchError::other(format!("响应不是 JSON：{e}")))
+        .map_err(|e| FetchError::other(format!("{}{e}", tr("读取响应失败：", "Failed to read the response: "))))?;
+    serde_json::from_str(&text).map_err(|e| FetchError::other(format!("{}{e}", tr("响应不是 JSON：", "Response is not JSON: "))))
 }

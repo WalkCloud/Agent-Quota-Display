@@ -299,8 +299,8 @@ async fn try_conn(
     if !status.is_success() {
         return Err(FetchError::other(format!("{}{status}", tr("本地服务 HTTP", "Local service HTTP"))));
     }
-    let text = resp.text().await.map_err(|e| FetchError::other(format!("本地服务返回异常：{e}")))?;
-    serde_json::from_str(&text).map_err(|e| FetchError::other(format!("本地服务返回不是 JSON：{e}")))
+    let text = resp.text().await.map_err(|e| FetchError::other(format!("{}{e}", tr("本地服务返回异常：", "Local service returned an error: "))))?;
+    serde_json::from_str(&text).map_err(|e| FetchError::other(format!("{}{e}", tr("本地服务返回不是 JSON：", "Local service response is not JSON: "))))
 }
 
 fn conn_url(conn: &GeminiConn) -> String {

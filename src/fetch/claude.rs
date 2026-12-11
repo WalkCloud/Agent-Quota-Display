@@ -74,7 +74,19 @@ fn access_token() -> Result<String, FetchError> {
     if let Some(t) = token_from_file() {
         return Ok(t);
     }
-    Err(FetchError::other(tr("未检测到 Claude Code CLI 登录（钥匙串里没有 Claude Code-credentials，或只有桌面应用写的 mcpOAuth）。在终端运行一次 claude 并登录即可", "No Claude Code CLI login found (keychain lacks Claude Code-credentials, or only the desktop app mcpOAuth). Run `claude` in a terminal and sign in once.")))
+    // Windows 没有钥匙串，凭证只在文件里；别在 Windows 上提钥匙串误导用户
+    Err(FetchError::other(tr(
+        if cfg!(target_os = "macos") {
+            "未检测到 Claude Code CLI 登录（钥匙串里没有 Claude Code-credentials，或只有桌面应用写的 mcpOAuth）。在终端运行一次 claude 并登录即可"
+        } else {
+            "未检测到 Claude Code CLI 登录（~/.claude/.credentials.json 里没有凭证）。在终端运行一次 claude 并登录即可"
+        },
+        if cfg!(target_os = "macos") {
+            "No Claude Code CLI login found (keychain lacks Claude Code-credentials, or only the desktop app mcpOAuth). Run `claude` in a terminal and sign in once."
+        } else {
+            "No Claude Code CLI login found (no credentials in ~/.claude/.credentials.json). Run `claude` in a terminal and sign in once."
+        },
+    )))
 }
 
 /// 解析 /api/oauth/usage 返回（纯函数，测试用）。
