@@ -4,7 +4,7 @@
 //!
 //! 注意：这里用的是火山引擎**控制台 API 访问密钥（AK/SK）**，不是推理 API Key。
 //! 签名是火山 SigV4 变体（与 AWS 的三点差异：算法串不带 AWS4 前缀、scope 以 /request
-//! 结尾、kDate = HMAC(SK, date) 不带前缀）——与 cc-switch 的实现一致。
+//! 结尾、kDate = HMAC(SK, date) 不带前缀）。
 
 use hmac::{Hmac, KeyInit, Mac};
 use serde_json::Value;
@@ -274,7 +274,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// cc-switch 同一实现的已知答案（向量取自其测试）——本实现必须与它一致。
+    /// canonical query 的已知答案：三段按字母序（Action < Region < Version）。
     #[test]
     fn canonical_query_is_sorted() {
         assert_eq!(canonical_query("GetAFPUsage", "cn-beijing"), "Action=GetAFPUsage&Region=cn-beijing&Version=2024-01-01");

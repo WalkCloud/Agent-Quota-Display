@@ -1,7 +1,6 @@
 //! 配置：~/.agent-quota-display/config.toml
 //!
-//! 所有 API Key 都只存在这个文件里（由你自己填写），程序不读取 CC Switch、
-//! ZCode 等任何第三方应用的数据。
+//! 所有 API Key 都只存在这个文件里（由你自己填写），不会去读其他应用里保存的 Key。
 
 use std::path::PathBuf;
 use std::sync::RwLock;
@@ -187,7 +186,7 @@ impl Config {
 
 /// 首次运行时写入的带注释配置模板。
 pub const CONFIG_TEMPLATE: &str = r#"# Agent-Quota-Display 配置
-# 所有 Key 只存在这个文件里，程序不会读取 CC Switch、ZCode 等第三方应用的数据。
+# 所有 Key 只存在这个文件里，程序不会去读其他应用里保存的 Key。
 # 改完保存即可，小组件几秒内自动生效。
 
 [display]

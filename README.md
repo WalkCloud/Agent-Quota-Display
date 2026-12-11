@@ -48,7 +48,7 @@
 - **Codex**：用 ChatGPT 账号登录过 Codex CLI（`~/.codex/auth.json`）。
 - **Gemini**：Antigravity 开着（查询走 `127.0.0.1`）。
 - **国内套餐**：在 `config.toml` 里填对应 Key。程序**只读自己的配置文件**，
-  不读取 CC Switch、ZCode 等任何第三方应用的数据。
+  不会去读其他应用里保存的 Key。
 
 ## 安装：macOS
 
@@ -144,12 +144,6 @@ cargo run -- --once     # 查一次所有启用的供应商并打印结果（密
   但**尚未在真实 Windows 上运行验证**；构建或运行遇到问题请提 Issue。
 - Claude 在只安装了 Claude 桌面应用、未安装 CLI 的机器上无法出数（桌面应用的登录
   不暴露给第三方程序），格内会显示原因。
-
-## 致谢
-
-- 设计与查询逻辑参考了 [agent-widget](https://github.com/eros69991-beep/agent-widget)
-  （Swift / Python / C# 实现，MIT，作者 Kai），本项目是其纯 Rust 重写；
-  国内套餐额度接口的实现细节参考了 [cc-switch](https://github.com/farion1231/cc-switch)。
 
 ## 许可
 
