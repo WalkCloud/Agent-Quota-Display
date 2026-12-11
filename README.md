@@ -33,14 +33,14 @@ focus, never gets in your way. Hover for full details; right-click to refresh / 
 
 ## Features
 
-- **Double-arc rings** — one circle encodes two billing windows: upper arc = 5-hour, lower arc = weekly, each filled by its remaining share, with a gap between the arcs. The center shows a big number for the **longest period (month → week → 5h)** remaining, with a small label — more useful at a glance than the fleeting 5-hour window.
+- **Double-arc rings** — one circle encodes two billing windows: upper arc = 5-hour, lower arc = weekly, each filled by its remaining share, separated by a clean ~20° gap so the two read apart at a glance. Light mode keeps the upper arc in the brand color for contrast on white and darkens the lower; dark mode brightens the upper and dims the lower. The center shows a big number for the **longest period (month → week → 5h)** remaining, with a small label — more useful than the fleeting 5-hour window.
 - **Wallets & budgets too** — pay-as-you-go balances (SiliconFlow, OpenRouter, StepFun, Novita, DeepSeek, MiMo) and budget / credit packs (Mistral, MiMo Token Plan) render right alongside the coding-plan rings.
 - **Reset times, not just countdowns** — two lines under each ring show the remaining % and when it resets: same-day shows just the clock (`22:39`); later resets add a day prefix (tomorrow / weekday / `12/13 08:38`). The hover card adds the full date and a live countdown.
 - **Desktop-layer fit** — the window sits below normal apps and above desktop icons: a transparent rounded panel with a native shadow. Clicking or dragging it **never steals keyboard focus** from the window you're using; hold and drag to reposition.
 - **Crisp on every screen** — laid out in points and scaled with the system; arcs carry their own anti-aliased edges, smooth on 1080p / Retina / 4K. Too small? Scale the whole widget with `zoom` in the config.
 - **Bilingual UI** — follows your system language (English / 简体中文); force it with `AQD_LANG=zh|en`.
-- **Day / night theme** — switches with the clock (light 06:00–18:00, dark otherwise); force `dark` or `light` via `display.theme`.
-- **Hover details** — full windows (including monthly and other extra limits), plan tier, failure reason, and last update time.
+- **Day / night theme** — Apple-style translucent materials and system colors (systemRed / systemOrange / systemFill); switches with the clock (light 06:00–18:00, dark otherwise), or force `dark` / `light` via `display.theme`.
+- **Hover details** — a detail card with every window under its full name (5-hour, weekly, monthly, credit pack, …), plan tier, failure reason, and last update time.
 - **Threshold warning** — any arc with ≤ 20% remaining turns red automatically, so you can see at a glance who's running out.
 - **Adaptive layout** — size follows the number of providers; more than 5 wraps to extra rows. Pin the column count and order with `columns` / `show`.
 - **Hot-reload config** — save `config.toml` and changes apply within seconds, no restart needed.
