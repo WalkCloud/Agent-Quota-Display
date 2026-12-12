@@ -42,11 +42,12 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowExW, FindWindowW, GetClientRect,
-    GetMessageW, GetParent, GetWindowLongPtrW, GetWindowRect, HCURSOR, HTCLIENT, HTTRANSPARENT, HWND_BOTTOM, HWND_TOP,
+    GetMessageW, GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect, GW_HWNDNEXT, HCURSOR, HTCLIENT, HTTRANSPARENT,
+    HWND_BOTTOM, HWND_TOP,
     IDC_ARROW, IDC_HAND, IDC_IBEAM, IDC_SIZENS, IDC_SIZEWE, KillTimer, LoadCursorW, MA_NOACTIVATE, MB_ICONERROR, MB_OK,
     MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW, MSG, CREATESTRUCTW,
     GWLP_USERDATA, GWL_STYLE, PostMessageW, PostQuitMessage, RegisterClassExW, SetCursor, SetParent, SetTimer,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_NOZORDER,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE,
     SW_SHOWNOACTIVATE, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_APP, WM_CAPTURECHANGED, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCREATE, WM_NCHITTEST, WM_NCDESTROY,
     WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_TIMER, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CHILD, WS_EX_LAYERED,
@@ -278,8 +279,11 @@ impl Layered {
                 info.bmiHeader.biPlanes = 1;
                 info.bmiHeader.biBitCount = 32;
                 info.bmiHeader.biCompression = BI_RGB;
-                self.bits = std::ptr::null_mut();
-                self.bitmap = CreateDIBSection(self.dc, &info, DIB_RGB_COLORS, &mut self.bits.cast(), std::ptr::null_mut(), 0);
+                // 位图指针由 CreateDIBSection 写回：必须传 `self.bits` 自己的地址，
+                // 不能传 `&mut self.bits.cast()`——那是一个临时指针变量，写到它里面就丢了。
+                let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+                self.bitmap = CreateDIBSection(self.dc, &info, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
+                self.bits = bits.cast();
                 self.previous = SelectObject(self.dc, self.bitmap);
                 self.size = [width, height];
             }
@@ -328,6 +332,11 @@ struct Widget {
     /// 已经投递了“马上重画”、还没处理：期间不重复投递
     frame_pending: bool,
     closing: bool,
+    /// 是否把窗口挂进桌面（Progman）当子窗口。默认不挂：Windows 11 上父窗口为
+    /// Progman 的 `WS_EX_LAYERED` 子窗口，`UpdateLayeredWindow` 会返回成功但合成器
+    /// 不绘制——实测窗口完全不可见。默认改为顶层窗口插到 Progman 之后（见
+    /// [`Widget::place_behind_windows`]）。想看旧行为可设 `AQD_ATTACH_DESKTOP=1`。
+    attach_desktop: bool,
     start: Instant,
 }
 
@@ -358,6 +367,7 @@ impl Widget {
             host: std::ptr::null_mut(),
             frame_pending: false,
             closing: false,
+            attach_desktop: std::env::var_os("AQD_ATTACH_DESKTOP").is_some(),
             start: Instant::now(),
         }
     }
@@ -428,6 +438,9 @@ impl Widget {
         self.watchdog();
         if !self.hwnd.is_null() {
             unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
+            // 必须在窗口显示之后再排 z 序：对隐藏窗口 SetWindowPos 的插入位置
+            // 不会生效，等窗口显示出来又会跑到最上面。
+            self.place_behind_windows(self.hwnd);
         }
     }
 
@@ -506,18 +519,20 @@ impl Widget {
         let primitives = self.ctx.tessellate(shapes, pixels_per_point);
         self.painter.paint(&primitives, pixels_per_point);
         self.painter.shadow(SHADOW_SIGMA * pixels_per_point, SHADOW_DROP * pixels_per_point, SHADOW_STRENGTH);
-        self.painter.unpremultiply();
+        // 注意：不要在这里做「预乘 → 直通」。`UpdateLayeredWindow` 配 `AC_SRC_ALPHA`
+        // 要求的正是预乘 alpha；转成直通会让圆角、抗锯齿边缘的颜色发白。
 
         unsafe {
-            if (x, y) != (rect.left, rect.top) {
-                SetWindowPos(hwnd, std::ptr::null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-            }
             let pixels = self.painter.pixels();
             self.layered.update(w, h, pixels);
             let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-            // 大小没变就不传新尺寸；位置已经用 SetWindowPos 挪好了
-            let new_size = if (w, h) != (width, height) { &SIZE { cx: w, cy: h } } else { std::ptr::null() };
-            UpdateLayeredWindow(hwnd, std::ptr::null_mut(), std::ptr::null(), new_size, self.layered.dc, &POINT { x: 0, y: 0 }, 0, &blend, ULW_ALPHA);
+            // 位置和尺寸每帧都显式传入。只传 psize 而不传 ptDst 时，窗口位置保持不动、
+            // 但内容能否重新合成在部分系统上并不可靠（实测 Win11 上画面根本不出现）；
+            // 两者一起给才保证每次都完整更新。
+            let mut pos = POINT { x, y };
+            let size = SIZE { cx: w, cy: h };
+            let mut src = POINT { x: 0, y: 0 };
+            let _ = UpdateLayeredWindow(hwnd, std::ptr::null_mut(), &mut pos, &size, self.layered.dc, &mut src, 0, &blend, ULW_ALPHA);
         }
         self.schedule(hwnd);
     }
@@ -556,16 +571,39 @@ impl Widget {
             return;
         }
         let hwnd = self.hwnd;
-        let host = unsafe { desktop_host() };
-        if host.is_null() {
-            if self.host.is_null() {
-                // 顶层兜底模式：被别的窗口顶起来时再压回最底层
-                unsafe { SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
-            } else {
-                self.detach(hwnd);
+        if self.attach_desktop {
+            let host = unsafe { desktop_host() };
+            if host.is_null() {
+                if self.host.is_null() {
+                    self.place_behind_windows(hwnd);
+                } else {
+                    self.detach(hwnd);
+                }
+            } else if host != self.host || unsafe { GetParent(hwnd) } != host {
+                self.attach(hwnd, host);
             }
-        } else if host != self.host || unsafe { GetParent(hwnd) } != host {
-            self.attach(hwnd, host);
+        } else {
+            // 顶层模式：始终回到“壁纸之上、普通窗口之下”的位置。
+            self.place_behind_windows(hwnd);
+        }
+    }
+
+    /// 把顶层窗口插到 Progman 之后：壁纸与桌面图标之上、所有普通窗口之下。
+    ///
+    /// 这就是小组件想要的“贴在桌面上”的层级。不能用 `HWND_BOTTOM`——那会沉到
+    /// 壁纸窗口（WorkerW）底下，什么都看不见；也不能 `SetParent(Progman)` 当子窗口，
+    /// 那会让分层窗口在 Win11 上不合成。`SetWindowPos(hwnd, Progman, …)` 是把窗口
+    /// 直接排在 Progman 的 z 序后面，位置保持不动。
+    fn place_behind_windows(&mut self, hwnd: HWND) {
+        unsafe {
+            let desktop = FindWindowW(w!("Progman"), std::ptr::null());
+            if desktop.is_null() {
+                return;
+            }
+            // 已经在位（Progman 的下一层就是自己）就不用再动，避免看门狗反复搬 z 序
+            if GetWindow(hwnd, GW_HWNDNEXT) != desktop {
+                SetWindowPos(hwnd, desktop, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
         }
     }
 

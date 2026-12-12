@@ -2,7 +2,7 @@
 ; 由 CI 在 windows runner 上编译：cargo build --release 后 iscc packaging\windows\installer.iss
 
 #define AppName "Agent-Quota-Display"
-#define AppVersion "1.0.0"
+#define AppVersion "1.0.1"
 #define AppExe "agent-quota-display.exe"
 
 [Setup]

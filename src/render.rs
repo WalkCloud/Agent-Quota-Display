@@ -247,7 +247,10 @@ impl Painter {
         }
     }
 
-    /// 预乘 alpha 换成直通（非预乘）alpha：`UpdateLayeredWindow` 认的是后者。
+    /// 预乘 alpha 换成直通（非预乘）alpha。
+    ///
+    /// Windows 的 `UpdateLayeredWindow` 要的是**预乘**，所以平台层不调用它；
+    /// 留着是给需要直通 alpha 的场合（导出 PNG 等）备用。
     pub fn unpremultiply(&mut self) {
         for px in &mut self.pixels {
             let a = *px >> 24;
