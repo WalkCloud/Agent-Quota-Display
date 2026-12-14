@@ -54,8 +54,9 @@
 | 供应商 | 展示窗口 | 凭证来源 | 备注 |
 | --- | --- | --- | --- |
 | Claude（官方订阅） | 5h / 周 | Claude Code CLI 登录（钥匙串 / 凭证文件） | 需 Pro / Max；仅桌面应用登录无法出数 |
-| Codex（ChatGPT） | 5h / 周 | `codex login`（`~/.codex/auth.json` / 钥匙串） | 只读令牌，不刷新 |
+| Codex（ChatGPT） | 5h / 周 | `codex login`（`~/.codex/auth.json` / 钥匙串） | 只读令牌，不刷新；套餐名按档位显示（Plus / Pro Lite / Pro / Pro Max / Team / Business / Enterprise / Edu）；Pro 系列只有周额度，5h 弧留空 |
 | Gemini（Antigravity） | 5h / 周 | Antigravity 本地服务 | 仅连 `127.0.0.1`，不对外发请求 |
+| Grok Build（xAI） | 周 / 月 | `grok login`（`~/.grok/auth.json`） | 默认关闭；只读令牌，不刷新；只有一个周期窗口，没有 5h 弧 |
 | 智谱 GLM Coding Plan | 5h / 周 | `config.toml` 里的 API Key | 个人 / 国际站 / 团队版；档位在悬停里 |
 | Kimi For Coding | 5h / 周 / 月 | API Key | 国内 / 国际站 |
 | MiniMax Coding Plan | 5h / 周 | API Key | 国内 / 国际站 |
@@ -147,6 +148,10 @@ enabled = true
 [gemini]
 enabled = true
 
+# Grok Build：读 grok CLI 的登录（~/.grok/auth.json）。grok login 之后改成 true
+[grok]
+enabled = false
+
 # ── 套餐与钱包（填 Key 才显示）──
 [zhipu]
 enabled = true
@@ -223,7 +228,7 @@ api_key = ""
 | --- | --- |
 | Claude / Codex | 2 分钟 |
 | Gemini（本地） | 1 分钟 |
-| 套餐 / 钱包类 | 5 分钟 |
+| Grok / 套餐 / 钱包类 | 5 分钟 |
 
 网络超时 / 连接被重置这类临时故障：当场重试最多 3 次，仍失败 45 秒后再查；只有 401 / 403 / 429 才退避 10 分钟。成功即恢复正常间隔。各家并发查询，慢的一家不挡别人。**任一窗口剩余 ≤ 20% 时，该家加密到 30 秒一查**，额度耗尽后小组件尽快反映，而不是等满常规间隔还显示旧值。
 
@@ -231,7 +236,7 @@ api_key = ""
 
 - **无服务器、零遥测**：不收集任何数据；所有请求从你的设备发往各家官方接口。
 - **各家 API Key** 只存在你本机的 `config.toml`；程序只读自己的配置文件，不会去读其他应用里保存的 Key。
-- **Claude / Codex 令牌** 只在内存里用一次，不写盘、不打印、不刷新（刷新会让 CLI 自己的令牌失效）。
+- **Claude / Codex / Grok 令牌** 只在内存里用一次，不写盘、不打印、不刷新（刷新会让 CLI 自己的令牌失效）。
 - **Gemini** 只连接 `127.0.0.1` 上 Antigravity 的本地服务，不对外发请求。
 
 ## 常见问题
@@ -248,6 +253,22 @@ api_key = ""
 <summary><b>Codex 显示失败 / 401？</b></summary>
 
 多为令牌过期。打开一次 Codex CLI 让它续上令牌（组件只读不刷新）。确认 `~/.codex/auth.json` 里有 OAuth 令牌，或钥匙串里存在 `Codex Auth`。
+</details>
+
+<details>
+<summary><b>Codex 只有周额度那一弧，5h 一直是「—」？</b></summary>
+
+Pro 系列（Pro Lite / Pro / Pro Max）本来就只有周额度：ChatGPT 的用量接口对这类套餐只返回一个 7 天窗口，没有 5 小时窗口。组件按窗口时长归类，周额度落在下弧，5h 一行显示「—」。同时带 5 小时限额的套餐（如 Plus）两弧都会有。
+</details>
+
+<details>
+<summary><b>Grok 格带角标 / 提示「登录令牌已过期」？</b></summary>
+
+Grok 的登录令牌只有几小时有效，而组件不会替它续期：Grok 每次续期都会轮换 refresh token，绕过 CLI 自己续期会让 CLI 的登录失效。打开一次 grok CLI，它会自己续上令牌，组件下次读取时自动用新的。
+
+在那之前圆环保留上次的数据并带一个角标。周期额度只在你使用 Grok 时才会变化，周期结束后圆环会自己回到满额。
+
+`[grok]` 默认关闭——`grok login` 之后，在 `config.toml` 里把 `enabled` 改成 `true`。
 </details>
 
 <details>
@@ -278,7 +299,7 @@ Windows 支持已按目标编写但尚未在真机充分验证。欢迎提 Issue
 
 | 平台 | 状态 |
 | --- | --- |
-| macOS | 开发与验证平台；Codex / Gemini / 智谱已用真实账号实测 |
+| macOS | 开发与验证平台；Codex / Gemini / 智谱 / Grok 已用真实账号实测 |
 | Windows | 已按 Windows 目标编写（压底窗口、注册表自启），**尚未在真实 Windows 上运行验证** |
 | Linux | 暂不支持图形界面 |
 

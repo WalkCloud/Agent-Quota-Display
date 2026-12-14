@@ -55,8 +55,9 @@ focus, never gets in your way. Hover for full details; right-click to refresh / 
 | Provider | Windows shown | Credentials | Notes |
 | --- | --- | --- | --- |
 | Claude (official subscription) | 5h / weekly | Claude Code CLI login (Keychain / credentials file) | Pro / Max required; desktop-app-only login can't be read |
-| Codex (ChatGPT) | 5h / weekly | `codex login` (`~/.codex/auth.json` / Keychain) | Read-only token, never refreshed |
+| Codex (ChatGPT) | 5h / weekly | `codex login` (`~/.codex/auth.json` / Keychain) | Read-only token, never refreshed; plan tier shown by name (Plus / Pro Lite / Pro / Pro Max / Team / Business / Enterprise / Edu); Pro plans have a weekly limit only, so their 5h arc stays empty |
 | Gemini (Antigravity) | 5h / weekly | Antigravity local service | Connects to `127.0.0.1` only, no external requests |
+| Grok Build (xAI) | weekly / monthly | `grok login` (`~/.grok/auth.json`) | Off by default; read-only token, never refreshed; one period window, so no 5h arc |
 | Zhipu GLM Coding Plan (智谱) | 5h / weekly | API Key in `config.toml` | Personal / international / team; tier shown on hover |
 | Kimi For Coding | 5h / weekly / monthly | API Key | CN / international sites |
 | MiniMax Coding Plan | 5h / weekly | API Key | CN / international sites |
@@ -148,6 +149,10 @@ enabled = true
 [gemini]
 enabled = true
 
+# Grok Build: reads the grok CLI login (~/.grok/auth.json). Turn on after `grok login`
+[grok]
+enabled = false
+
 # ── Coding plans & wallets (shown only when a key is filled in) ──
 [zhipu]
 enabled = true
@@ -224,7 +229,7 @@ api_key = ""
 | --- | --- |
 | Claude / Codex | 2 min |
 | Gemini (local) | 1 min |
-| Coding plans & wallets | 5 min |
+| Grok / coding plans & wallets | 5 min |
 
 Transient failures (timeouts, connection resets) retry up to 3 times on the spot, then again after 45 s; only 401 / 403 / 429 trigger a 10-minute backoff. Success restores the normal interval. Providers are queried concurrently — a slow one never blocks the others. **When any window drops to ≤ 20% remaining, that provider is polled every 30 s**, so running out is reflected promptly instead of waiting out the normal interval.
 
@@ -232,7 +237,7 @@ Transient failures (timeouts, connection resets) retry up to 3 times on the spot
 
 - **No server, zero telemetry**: nothing is collected; every request goes from your device straight to the provider's official endpoint.
 - **API keys** live only in your local `config.toml`; the app reads only its own config file and never reads keys stored by other applications.
-- **Claude / Codex tokens** are used once in memory — never written to disk, never printed, never refreshed (refreshing would invalidate the CLI's own token).
+- **Claude / Codex / Grok tokens** are used once in memory — never written to disk, never printed, never refreshed (refreshing would invalidate the CLI's own token).
 - **Gemini** talks only to Antigravity's local service on `127.0.0.1`; no external requests.
 
 ## FAQ
@@ -249,6 +254,22 @@ When the account has been idle for about 5 hours, Anthropic omits the 5h window;
 <summary><b>Codex fails / 401?</b></summary>
 
 Usually an expired token. Open the Codex CLI once to let it renew (the widget only reads, never refreshes). Check that `~/.codex/auth.json` holds an OAuth token, or that `Codex Auth` exists in the Keychain.
+</details>
+
+<details>
+<summary><b>Codex shows only the weekly arc — the 5h arc stays empty?</b></summary>
+
+Pro plans (Pro Lite / Pro / Pro Max) only have a weekly limit: ChatGPT's usage endpoint returns a single 7-day window for them and no 5-hour window at all. The widget classifies every window by its length, so that limit lands on the lower arc and the 5h row reads "—". On a plan that also has a 5-hour limit (such as Plus) both arcs are filled.
+</details>
+
+<details>
+<summary><b>Grok cell shows a warning badge / "session token has expired"?</b></summary>
+
+Grok's session token only lasts a few hours, and the widget never refreshes it: Grok rotates the refresh token on every refresh, so renewing it behind the CLI's back would break the CLI's own login. Open the Grok CLI once and it renews the token; the widget picks the new one up on its next read.
+
+Until then the last value stays on the ring with a warning badge. The period quota only changes when you use Grok, and the ring returns to full on its own when the period ends.
+
+`[grok]` is off by default — set `enabled = true` in `config.toml` after `grok login`.
 </details>
 
 <details>
@@ -279,7 +300,7 @@ Windows support is written but not yet fully verified on real hardware. Please o
 
 | Platform | Status |
 | --- | --- |
-| macOS | Development & verification platform; Codex / Gemini / Zhipu tested with real accounts |
+| macOS | Development & verification platform; Codex / Gemini / Zhipu / Grok tested with real accounts |
 | Windows | Written for Windows (desktop-pinned window, registry autostart); **not yet verified on real Windows** |
 | Linux | No GUI support yet |
 

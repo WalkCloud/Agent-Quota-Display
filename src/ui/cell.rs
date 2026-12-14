@@ -58,6 +58,11 @@ pub fn provider_color(id: &str) -> Color32 {
         "claude" => Color32::from_rgb(217, 119, 87),    // 陶土橙
         "codex" => Color32::from_rgb(176, 184, 200),    // 银灰
         "gemini" => Color32::from_rgb(77, 139, 245),    // 蓝
+        // Grok 是黑白品牌：深色主题用近白、浅色主题用近黑，各自在自己的面板底色上醒目
+        "grok" => match theme::mode() {
+            theme::Mode::Dark => Color32::from_rgb(228, 230, 236),
+            theme::Mode::Light => Color32::from_rgb(40, 44, 52),
+        },
         "zhipu" => Color32::from_rgb(124, 106, 255),    // 蓝紫
         "kimi" => Color32::from_rgb(48, 209, 89),       // 绿
         "minimax" => Color32::from_rgb(255, 159, 67),   // 橙
@@ -91,6 +96,7 @@ pub fn provider_name(id: &str) -> &'static str {
         "claude" => "Claude",
         "codex" => "Codex",
         "gemini" => "Gemini",
+        "grok" => "Grok",
         "zhipu" => "GLM",
         "kimi" => "Kimi",
         "minimax" => "MiniMax",

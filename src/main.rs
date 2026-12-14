@@ -149,6 +149,11 @@ fn demo_snapshots() -> BTreeMap<String, model::ProviderSnapshot> {
         model::GEMINI.to_string(),
         windows(model::GEMINI, None, vec![weekly(40.0, 1560)]),
     );
+    // Grok 只有一个周期窗口（这里是周），没有 5 小时那一弧
+    map.insert(
+        model::GROK.to_string(),
+        windows(model::GROK, Some("Lite"), vec![weekly(12.0, 3 * 1440 + 200)]),
+    );
     map.insert(
         model::ZHIPU.to_string(),
         windows(model::ZHIPU, Some("max"), vec![five(85.0, 135), weekly(90.0, 4 * 1440 + 180)]),
@@ -238,7 +243,7 @@ fn run_once() -> i32 {
 }
 
 fn describe_update(update: &ProviderUpdate) -> String {
-    match &update.content {
+    let text = match &update.content {
         Content::Windows { windows } => {
             if windows.is_empty() {
                 return tr("没有窗口", "no windows").into();
@@ -262,6 +267,11 @@ fn describe_update(update: &ProviderUpdate) -> String {
             let sym = match b.currency.as_str() { "CNY" => "¥", "USD" => "$", c => c };
             format!("{} {sym}{:.2}", tr("余额", "Balance"), b.amount)
         }
-        Content::Empty => tr("空", "empty").into(),
+        Content::Empty => tr("空", "empty").to_string(),
+    };
+    // 套餐档位放在最前面，一眼能看出认出来的是哪一档
+    match &update.plan {
+        Some(plan) => format!("[{plan}] {text}"),
+        None => text,
     }
 }

@@ -11,6 +11,7 @@ pub mod claude;
 pub mod codex;
 pub mod deepseek;
 pub mod gemini;
+pub mod grok;
 pub mod kimi;
 pub mod minimax;
 pub mod mistral;
@@ -26,7 +27,7 @@ use std::time::{Duration, Instant};
 use crate::config::Config;
 use crate::model::{
     Content, FetchError, ProviderSnapshot, ProviderUpdate, BAILIAN, CLAUDE, CODEX, DEEPSEEK, GEMINI,
-    KIMI, LOW_REMAINING_PCT, MIMO, MINIMAX, MISTRAL, NOVITA, OPENROUTER, SILICONFLOW, STEPFUN,
+    GROK, KIMI, LOW_REMAINING_PCT, MIMO, MINIMAX, MISTRAL, NOVITA, OPENROUTER, SILICONFLOW, STEPFUN,
     VOLCENGINE, ZHIPU,
 };
 use crate::store::QuotaCache;
@@ -148,6 +149,7 @@ pub async fn fetch_one(
         CLAUDE => claude::fetch(cfg, clients).await,
         CODEX => codex::fetch(cfg, clients).await,
         GEMINI => gemini::fetch(cfg, clients, gemini_conn).await,
+        GROK => grok::fetch(cfg, clients).await,
         ZHIPU => zhipu::fetch(cfg, clients).await,
         KIMI => kimi::fetch(cfg, clients).await,
         MINIMAX => minimax::fetch(cfg, clients).await,

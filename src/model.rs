@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 pub const CLAUDE: &str = "claude";
 pub const CODEX: &str = "codex";
 pub const GEMINI: &str = "gemini";
+pub const GROK: &str = "grok";
 pub const ZHIPU: &str = "zhipu";
 pub const KIMI: &str = "kimi";
 pub const MINIMAX: &str = "minimax";
@@ -21,7 +22,7 @@ pub const DEEPSEEK: &str = "deepseek";
 
 /// 默认展示顺序（有配置 `display.show` 时按配置来）。
 pub const ALL_PROVIDERS: &[&str] = &[
-    CLAUDE, CODEX, GEMINI, ZHIPU, KIMI, MINIMAX, VOLCENGINE, BAILIAN, SILICONFLOW, OPENROUTER,
+    CLAUDE, CODEX, GEMINI, GROK, ZHIPU, KIMI, MINIMAX, VOLCENGINE, BAILIAN, SILICONFLOW, OPENROUTER,
     STEPFUN, NOVITA, MIMO, MISTRAL, DEEPSEEK,
 ];
 

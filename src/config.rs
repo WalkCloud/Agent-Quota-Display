@@ -83,6 +83,18 @@ impl Default for GeminiCfg {
     }
 }
 
+/// Grok Build（xAI）。默认关闭：用的人少，而且登录令牌只有几小时有效，常驻一格提醒反而打扰。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GrokCfg {
+    pub enabled: bool,
+}
+impl Default for GrokCfg {
+    fn default() -> Self {
+        Self { enabled: false }
+    }
+}
+
 /// 通用的「API Key + 站点」配置。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -161,6 +173,7 @@ pub struct Config {
     pub claude: ClaudeCfg,
     pub codex: CodexCfg,
     pub gemini: GeminiCfg,
+    pub grok: GrokCfg,
     pub zhipu: ZhipuCfg,
     pub kimi: KeySiteCfg,
     pub minimax: KeySiteCfg,
@@ -182,6 +195,7 @@ impl Config {
             crate::model::CLAUDE => self.claude.enabled,
             crate::model::CODEX => self.codex.enabled,
             crate::model::GEMINI => self.gemini.enabled,
+            crate::model::GROK => self.grok.enabled,
             crate::model::ZHIPU => self.zhipu.enabled && self.zhipu.has_key(),
             crate::model::KIMI => self.kimi.enabled && self.kimi.has_key(),
             crate::model::MINIMAX => self.minimax.enabled && self.minimax.has_key(),
@@ -235,7 +249,7 @@ zoom = 1.0
 theme = "auto"
 
 
-# ── 官方 CLI 账号（不用填 Key，程序自己读 Claude Code / Codex / Antigravity 的登录）──
+# ── 官方 CLI 账号（不用填 Key，程序自己读 Claude Code / Codex / Antigravity / Grok 的登录）──
 
 [claude]
 enabled = true
@@ -243,6 +257,10 @@ enabled = true
 enabled = true
 [gemini]
 enabled = true
+
+# Grok Build（xAI）：读 grok CLI 的登录（~/.grok/auth.json）。装了 grok 并登录后改成 true
+[grok]
+enabled = false
 
 # ── 国内 Coding Plan / 余额（把你的 API Key 填到引号里）──
 
@@ -385,7 +403,20 @@ mod tests {
         let cfg: Config = toml::from_str(CONFIG_TEMPLATE).expect("模板必须能解析");
         assert!(cfg.claude.enabled && cfg.codex.enabled && cfg.gemini.enabled);
         assert!(!cfg.zhipu.enabled);
+        assert!(!cfg.grok.enabled, "Grok 默认关闭");
         assert_eq!(cfg.shown_providers(), vec!["claude", "codex", "gemini"]);
+    }
+
+    #[test]
+    fn grok_shows_only_when_enabled() {
+        // 老版本的 config.toml 没有 [grok] 一节：必须还能用，且不显示 Grok
+        let old: Config = toml::from_str("[claude]\nenabled = false\n").unwrap();
+        assert!(!old.provider_enabled("grok"));
+        assert_eq!(old.shown_providers(), vec!["codex", "gemini"]);
+
+        let on: Config = toml::from_str("[grok]\nenabled = true\n").unwrap();
+        assert!(on.provider_enabled("grok"));
+        assert_eq!(on.shown_providers(), vec!["claude", "codex", "gemini", "grok"]);
     }
 
     #[test]

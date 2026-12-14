@@ -1,6 +1,9 @@
 //! Codex（ChatGPT）：读取 ~/.codex/auth.json（macOS 另查钥匙串 "Codex Auth"）里的
 //! OAuth 令牌，查询 chatgpt.com/backend-api/wham/usage。
 //! 只读令牌，不刷新（刷新会让 Codex 自己的令牌失效）。
+//!
+//! 窗口：Plus 是 5 小时 + 每周两个；Pro 系列（prolite / pro / promax）只有每周一个，
+//! 接口把它放在 primary_window、secondary_window 为 null。按窗口时长归类，不依赖它们的位置。
 
 use crate::i18n::tr;
 use serde_json::Value;
@@ -59,7 +62,44 @@ fn auth_from_keychain() -> Option<(String, Option<String>)> {
     None
 }
 
-/// 按窗口长度归类：一天以内算 5 小时，更长的算每周。免费账号可能只有其中一个窗口。
+/// 认不出的套餐代码最多显示这么多字符：再长会撑出单元格，盖住右边一家的名字。
+const PLAN_LABEL_MAX: usize = 12;
+
+/// 套餐代码 → 显示名。
+///
+/// `plan_type` 是 ChatGPT 账户的内部代码，ChatGPT 应用和 codex CLI 共用同一套枚举
+/// （free / go / plus / pro / prolite / promax / team / business / enterprise / edu / sci…）。
+/// 原样显示的话，Plus 以上要么是小写代码（prolite），要么长得放不进单元格
+/// （self_serve_business_usage_based）。认不出的代码原样保留、只截短。
+pub fn plan_name(code: &str) -> Option<String> {
+    let code = code.trim();
+    let name = match code.to_ascii_lowercase().as_str() {
+        "" | "unknown" => return None,
+        "free" => "Free",
+        "go" => "Go",
+        "plus" => "Plus",
+        "pro" => "Pro",
+        "prolite" => "Pro Lite",
+        "promax" => "Pro Max",
+        "team" => "Team",
+        "business" | "self_serve_business_prolite" | "self_serve_business_usage_based" => "Business",
+        "enterprise" | "enterprise_cbp_automation" | "enterprise_cbp_usage_based" => "Enterprise",
+        "edu" => "Edu",
+        "edu_plus" => "Edu Plus",
+        "edu_pro" => "Edu Pro",
+        _ => return Some(shorten_plan(code)),
+    };
+    Some(name.to_string())
+}
+
+fn shorten_plan(code: &str) -> String {
+    if code.chars().count() <= PLAN_LABEL_MAX {
+        return code.to_string();
+    }
+    code.chars().take(PLAN_LABEL_MAX - 1).chain(std::iter::once('…')).collect()
+}
+
+/// 按窗口长度归类：一天以内算 5 小时，更长的算每周。Plus 及以下两个窗口，Pro 系列只有每周。
 pub fn parse_usage(body: &Value) -> Option<ProviderUpdate> {
     let rl = body.get("rate_limit")?;
     let mut windows: Vec<WindowQuota> = Vec::new();
@@ -82,7 +122,7 @@ pub fn parse_usage(body: &Value) -> Option<ProviderUpdate> {
     if windows.is_empty() {
         return None;
     }
-    let plan = body.get("plan_type").and_then(|v| v.as_str()).map(|s| s.to_string());
+    let plan = body.get("plan_type").and_then(|v| v.as_str()).and_then(plan_name);
     Some(ProviderUpdate { plan, content: Content::Windows { windows } })
 }
 
@@ -128,11 +168,81 @@ mod tests {
             }
         });
         let update = parse_usage(&body).expect("应解析出窗口");
-        assert_eq!(update.plan.as_deref(), Some("plus"));
+        assert_eq!(update.plan.as_deref(), Some("Plus"));
         let Content::Windows { windows } = update.content else { panic!() };
         assert_eq!(windows.len(), 2);
         assert_eq!(windows[0].key, KEY_FIVE_HOUR);
         assert_eq!(windows[1].key, KEY_WEEKLY);
+    }
+
+    /// 2026-12-14 用真实登录请求得到的返回（去掉账户信息）：Pro 系列只有每周一个窗口，
+    /// 放在 primary_window，secondary_window 为 null。
+    const PROLITE_BODY: &str = r#"{
+      "plan_type": "prolite",
+      "rate_limit": {
+        "allowed": true,
+        "limit_reached": false,
+        "primary_window": {
+          "used_percent": 55,
+          "limit_window_seconds": 604800,
+          "reset_after_seconds": 463270,
+          "reset_at": 1797675382
+        },
+        "secondary_window": null
+      },
+      "code_review_rate_limit": null,
+      "additional_rate_limits": null,
+      "credits": {"has_credits": false, "unlimited": false, "balance": "0"}
+    }"#;
+
+    #[test]
+    fn pro_plan_is_weekly_only_and_gets_a_readable_name() {
+        let body: Value = serde_json::from_str(PROLITE_BODY).unwrap();
+        let update = parse_usage(&body).expect("Pro 系列也应解析出窗口");
+        assert_eq!(update.plan.as_deref(), Some("Pro Lite"), "不能把内部代码 prolite 原样显示");
+        let Content::Windows { windows } = update.content else { panic!() };
+        assert_eq!(windows.len(), 1, "Pro 系列没有 5 小时窗口");
+        assert_eq!(windows[0].key, KEY_WEEKLY, "按时长归类，不看它在 primary 还是 secondary");
+        assert!((windows[0].used_pct - 55.0).abs() < 1e-9);
+        assert_eq!(windows[0].resets_at, Some(1_797_675_382));
+    }
+
+    #[test]
+    fn plan_codes_get_readable_names() {
+        // ChatGPT 应用和 codex CLI 共用的 plan_type 枚举，Plus 及以上逐个认
+        for (code, name) in [
+            ("free", "Free"),
+            ("go", "Go"),
+            ("plus", "Plus"),
+            ("pro", "Pro"),
+            ("prolite", "Pro Lite"),
+            ("promax", "Pro Max"),
+            ("team", "Team"),
+            ("business", "Business"),
+            ("self_serve_business_prolite", "Business"),
+            ("self_serve_business_usage_based", "Business"),
+            ("enterprise", "Enterprise"),
+            ("enterprise_cbp_automation", "Enterprise"),
+            ("enterprise_cbp_usage_based", "Enterprise"),
+            ("edu", "Edu"),
+            ("edu_plus", "Edu Plus"),
+            ("edu_pro", "Edu Pro"),
+        ] {
+            assert_eq!(plan_name(code).as_deref(), Some(name), "套餐代码 {code}");
+        }
+        // 大小写、首尾空白不影响
+        assert_eq!(plan_name("  ProLite ").as_deref(), Some("Pro Lite"));
+        assert_eq!(plan_name("unknown"), None);
+        assert_eq!(plan_name(""), None);
+    }
+
+    #[test]
+    fn unknown_plan_code_stays_short_enough_for_the_cell() {
+        // 认不出的代码原样显示，但不能撑出单元格盖住右边一家的名字
+        assert_eq!(plan_name("ent26").as_deref(), Some("ent26"));
+        let long = plan_name("some_brand_new_plan_code").unwrap();
+        assert_eq!(long.chars().count(), PLAN_LABEL_MAX);
+        assert!(long.ends_with('…'));
     }
 
     #[test]
