@@ -17,7 +17,7 @@ Remaining percentage and reset time are printed right below each ring. It sits o
 focus, never gets in your way. Hover for full details; right-click to refresh / configure / quit.
 **Single binary · fully local · no server · zero data collection.**
 
-[Features](#features) · [Providers](#supported-providers) · [Quick Start](#quick-start) · [Configuration](#configuration) · [FAQ](#faq) · [License](#license)
+[Features](#features) · [Providers](#supported-providers) · [Quick Start](#quick-start) · [Configuration](#configuration) · [FAQ](#faq) · [Changelog](#changelog) · [License](#license)
 
 </div>
 
@@ -291,9 +291,11 @@ Usually an upstream API change or temporary rate limiting. Hover for the reason;
 </details>
 
 <details>
-<summary><b>Build / run errors on Windows?</b></summary>
+<summary><b>Widget doesn't show / errors on Windows?</b></summary>
 
-Windows support is written but not yet fully verified on real hardware. Please open an issue with the error message and your OS version.
+On real Windows hardware, v1.0.0 could show no widget at all: the process was running, but nothing appeared on the desktop. v1.0.1 fixed this and was verified on a Windows 11 machine — make sure you are on 1.0.1 or later.
+
+The UI is rendered on the CPU, no GPU required. If the widget still doesn't show on your Windows version, or you hit an error, please open an issue with your OS version and the error message.
 </details>
 
 ## Platform Support
@@ -301,7 +303,7 @@ Windows support is written but not yet fully verified on real hardware. Please o
 | Platform | Status |
 | --- | --- |
 | macOS | Development & verification platform; Codex / Gemini / Zhipu / Grok tested with real accounts |
-| Windows | Written for Windows (desktop-pinned window, registry autostart); **not yet verified on real Windows** |
+| Windows | Desktop widget verified on real Windows 11 hardware (v1.0.1 fixed it not showing at all); CPU-rendered UI, no GPU required; desktop-pinned window, registry autostart |
 | Linux | No GUI support yet |
 
 > The widget UI follows your system language (English / 简体中文). The auto-generated config template is commented in Chinese.
@@ -338,7 +340,11 @@ src/
 
 ## Contributing
 
-Issues and PRs welcome: new providers, endpoint fixes, Windows verification, UI improvements. When opening an issue, include your OS version and the `--once` output (keys are never echoed).
+Issues and PRs welcome: new providers, endpoint fixes, real-hardware verification on more Windows setups, UI improvements. When opening an issue, include your OS version and the `--once` output (keys are never echoed).
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
 
 ## License
 

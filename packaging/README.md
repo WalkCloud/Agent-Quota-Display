@@ -32,7 +32,7 @@ Produces `dist/Agent-Quota-Display-<ver>-Windows-Setup.exe` (optional run-at-log
 ## Cutting a release
 
 ```bash
-# bump version in Cargo.toml first
+# bump the version in Cargo.toml and add the release to CHANGELOG.md / CHANGELOG.zh-CN.md first
 git tag v<ver> && git push origin v<ver>
 ```
 
